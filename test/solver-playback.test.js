@@ -15,11 +15,13 @@ function playbackAt(index) {
   page._updateUI = () => {};
 
   let pendingMove;
+  let onComplete;
   page.cubeController = {
-    animationQueue: {},
     isBusy: () => pendingMove !== undefined,
-    applyMoves: move => { pendingMove = move; },
-    syncVisuals() {}
+    applyMoves(move, callback) {
+      pendingMove = move;
+      onComplete = callback;
+    }
   };
 
   return {
@@ -30,7 +32,7 @@ function playbackAt(index) {
       assert.equal(pendingMove, expectedMove);
       displayedState.applyMove(pendingMove);
       pendingMove = undefined;
-      page.cubeController.animationQueue.onQueueComplete();
+      onComplete();
     }
   };
 }

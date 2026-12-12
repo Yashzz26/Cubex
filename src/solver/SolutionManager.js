@@ -12,6 +12,8 @@ class SolutionManager {
    */
   async generateSolution(cubeState) {
     try {
+      const initialState = cubeState.clone();
+
       // Ensure solver tables are initialized
       await solver.init();
 
@@ -19,7 +21,7 @@ class SolutionManager {
       await new Promise(resolve => setTimeout(resolve, 30));
 
       // 1. Convert color state to facelet-symbol string (U, R, F, D, L, B)
-      const faceletString = CubeStateConverter.toFaceletString(cubeState);
+      const faceletString = CubeStateConverter.toFaceletString(initialState);
       
       // 2. Generate solution using the wrap solver
       const notation = solver.solve(faceletString);
@@ -27,13 +29,19 @@ class SolutionManager {
       // 3. Parse move tokens into an array
       const moves = MoveParser.parse(notation);
       
-      // 4. Calculate estimated duration (~0.35s per single turn)
+      const result = initialState.clone();
+      result.applyMoves(moves);
+      if (!result.isSolved()) {
+        throw new Error('Solver moves do not solve the original cube state');
+      }
+
+      // Calculate estimated duration (~0.35s per single turn)
       const estimatedDuration = Number((moves.length * 0.35).toFixed(1));
 
       const solution = {
         id: generateId('solve'),
         createdAt: new Date().toISOString(),
-        initialState: cubeState.clone().faces,
+        initialState: initialState.faces,
         notation,
         moves,
         moveCount: moves.length,

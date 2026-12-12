@@ -34,9 +34,13 @@ class CubeController {
     this.rotationEngine = new RotationEngine(this.cubeModel, this.cubeScene);
     this.animationQueue = new AnimationQueue(this.rotationEngine);
 
-    // 6. Bind queue hooks to keep visual and logical state in perfect sync
+    this.moveCompletionCallbacks = [];
     this.animationQueue.onQueueComplete = () => {
       this.syncVisuals();
+
+      const callbacks = this.moveCompletionCallbacks;
+      this.moveCompletionCallbacks = [];
+      callbacks.forEach(callback => callback());
     };
 
     // 7. Bind update hooks for auto-rotation
@@ -64,8 +68,9 @@ class CubeController {
   /**
    * Apply a sequence of moves (e.g. "R U R' U'") to both logical and visual representations.
    * @param {string|string[]} moveInput - Space-separated move notation or an array of moves.
+   * @param {Function} [onComplete] - Called after the queue drains and stickers are synchronized.
    */
-  applyMoves(moveInput) {
+  applyMoves(moveInput, onComplete) {
     let moves = [];
     if (Array.isArray(moveInput)) {
       moves = moveInput;
@@ -78,7 +83,7 @@ class CubeController {
     // Apply moves to logical representation immediately
     this.cubeState.applyMoves(moves);
 
-    // Enqueue moves to animate visually
+    if (onComplete) this.moveCompletionCallbacks.push(onComplete);
     this.animationQueue.add(moves);
   }
 
@@ -91,15 +96,15 @@ class CubeController {
     }
   }
 
-  /**
-   * Load a 54-character Kociemba serialization string into both logical and visual models.
-   * @param {string} kociembaStr - The 54-character color string.
-   */
-  loadKociembaState(kociembaStr) {
-    if (this.cubeState) {
-      this.cubeState.deserialize(kociembaStr);
-      this.syncVisuals();
-    }
+  /** Return a logical snapshot independent of future moves or rendering. */
+  getState() {
+    return this.cubeState.clone();
+  }
+
+  /** Replace the cube with a copy of the supplied state, or reset it to solved. */
+  loadState(cubeState = new CubeState()) {
+    this.cubeState = cubeState.clone();
+    this.syncVisuals();
   }
 
   /**
@@ -136,6 +141,7 @@ class CubeController {
    * Clear all pending animations in the queue.
    */
   clearQueue() {
+    this.moveCompletionCallbacks = [];
     this.animationQueue.clear();
   }
 
@@ -157,7 +163,8 @@ class CubeController {
       this.cubeScene = null;
     }
     if (this.animationQueue) {
-      this.animationQueue.clear();
+      this.animationQueue.onQueueComplete = null;
+      this.clearQueue();
       this.animationQueue = null;
     }
     this.rotationEngine = null;

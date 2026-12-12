@@ -16,9 +16,9 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 1 / 80
-- Completed days: 0 / 40
-- Current day: 1 (verify against Git and checklist)
+- Completed tasks: 2 / 80
+- Completed days: 1 / 40
+- Current day: 2 (verify against Git and checklist)
 
 | Phase | Days | Tasks | Status |
 |---|---|---:|---|
@@ -43,12 +43,12 @@ Inspect repository and git status first; preserve unrelated changes. Read the ac
   - Acceptance: Existing build passes and regression test covers defect.
   - Commit: `Audit repository and fix core bugs`
 
-- [ ] **01.2 — Improve project architecture**
+- [x] **01.2 — Improve project architecture**
   - Implementation: Separate state, rendering and solver interfaces without rewriting working features.
   - Acceptance: Existing routes and 3×3 behavior remain intact.
   - Commit: `Improve project architecture`
 
-Daily log (2026-12-12): Audited all seven routes, the Vite scripts, and the Three.js/cubejs integration. Reproduced and fixed solver playback stalling after a step and the reverse-step index updating before the cube. Verified with `node --test`, `npm run build`, and a headless Chrome route and 3×3 playback check. Next: Task 01.2.
+Daily log (2026-12-12): Audited all seven routes, the Vite scripts, and the Three.js/cubejs integration. Reproduced and fixed solver playback stalling after a step and the reverse-step index updating before the cube. Verified with `node --test`, `npm run build`, and a headless Chrome route and 3×3 playback check. Separated sticker-color state, rendering completion, and solver conversion. The solver verifies moves against the original state, and older history entries still replay. Four Node tests and the production build passed. Headless Chrome verified all routes, manual-to-solver handoff, 3×3 playback and replay, and sticker colors at phone, tablet, and desktop widths. Next: Day 02.
 
 #### Day 02
 

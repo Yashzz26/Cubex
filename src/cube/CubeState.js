@@ -10,6 +10,20 @@ class CubeState {
   }
 
   /**
+   * Restore saved solution faces. Older scramble records store face symbols instead of sticker colors.
+   */
+  static fromSavedFaces(faces) {
+    const state = new CubeState(faces);
+    const faceNames = Object.keys(DEFAULT_SOLVED_STATE);
+    if (faceNames.every(face => state.faces[face][4] === face)) {
+      for (const face of faceNames) {
+        state.faces[face] = state.faces[face].map(symbol => DEFAULT_SOLVED_STATE[symbol]?.[4] ?? symbol);
+      }
+    }
+    return state;
+  }
+
+  /**
    * Apply a single move (e.g. "R", "U'", "F2") to the logical state.
    * @param {string} move - Single move notation.
    */
@@ -47,9 +61,8 @@ class CubeState {
   }
 
   /**
-   * Serializes the current facelet colors into a 54-character Kociemba solver string.
-   * Format: U1-U9 + R1-R9 + F1-F9 + D1-D9 + L1-L9 + B1-B9
-   * @returns {string} The 54-character string.
+   * Serializes the sticker colors in face order U, R, F, D, L, B.
+   * @returns {string} The 54-character color string.
    */
   serialize() {
     const order = ['U', 'R', 'F', 'D', 'L', 'B'];
@@ -57,7 +70,7 @@ class CubeState {
   }
 
   /**
-   * Restores the facelet colors from a 54-character Kociemba solver string.
+   * Restores the sticker colors from a string created by serialize().
    * @param {string} str - 54-character string.
    */
   deserialize(str) {

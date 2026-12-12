@@ -1,6 +1,5 @@
 import CubeController from '../cube/CubeController.js';
 import solutionManager from '../solver/SolutionManager.js';
-import CubeStateConverter from '../solver/CubeStateConverter.js';
 import CubeState from '../cube/CubeState.js';
 import MoveTranslator from '../solver/MoveTranslator.js';
 import { getInverseMove } from '../utils/math.js';
@@ -190,9 +189,8 @@ class SolverPage {
         const netState = new ManualNetState();
         netState.fromJSON(pending);
         const cubeState = netState.toCubeState();
-        const faceletStr = CubeStateConverter.toFaceletString(cubeState);
         if (this._isDestroyed()) return;
-        if (this.cubeController) this.cubeController.loadKociembaState(faceletStr);
+        this.cubeController.loadState(cubeState);
         const sol = await solutionManager.generateSolution(cubeState);
         if (this._isDestroyed()) return; // page navigated away during await
         this._loadSolution(sol);
@@ -208,10 +206,8 @@ class SolverPage {
       try {
         if (this._isDestroyed()) return;
         // Load the initial visual state from saved face colors
-        if (this.cubeController && replay.initialState) {
-          const tempState = new CubeState(replay.initialState);
-          const faceletStr = CubeStateConverter.toFaceletString(tempState);
-          this.cubeController.loadKociembaState(faceletStr);
+        if (replay.initialState) {
+          this.cubeController.loadState(CubeState.fromSavedFaces(replay.initialState));
         }
         // Load solution directly (already solved, no re-solving needed)
         this._loadSolution(replay);
@@ -233,8 +229,7 @@ class SolverPage {
     this.currentIndex = 0;
 
     // Reset visual and logical cube to solved state cleanly first
-    const solvedFacelets = "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB";
-    this.cubeController.loadKociembaState(solvedFacelets);
+    this.cubeController.loadState();
     this._updateUI();
 
     // Generate a random 6-move WCA-compliant scramble
@@ -244,18 +239,8 @@ class SolverPage {
     // Disable scramble button during animation and computation
     if (this.scrambleBtn) this.scrambleBtn.disabled = true;
 
-    // Set completion hook so solution is calculated AFTER scramble animation completes.
-    // This closure captures 'this'. Install a guard so it is a no-op if page was
-    // destroyed (navigated away) while the scramble animation was still running.
-    this.cubeController.animationQueue.onQueueComplete = async () => {
-      // Restore default sync hook immediately — even if we bail out below
-      if (this.cubeController && this.cubeController.animationQueue) {
-        this.cubeController.animationQueue.onQueueComplete = () => {
-          if (this.cubeController) this.cubeController.syncVisuals();
-        };
-      }
-
-      // Guard: page may have been navigated away during the async animation
+    // Calculate the solution once the scramble is visible.
+    this.cubeController.applyMoves(scramble, async () => {
       if (this._isDestroyed()) return;
 
       try {
@@ -264,7 +249,7 @@ class SolverPage {
           statusText.innerHTML = '<span style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--warning); display: inline-block;"></span> Calculating Solution...';
         }
 
-        const sol = await solutionManager.generateSolution(this.cubeController.cubeState);
+        const sol = await solutionManager.generateSolution(this.cubeController.getState());
 
         // Guard again: page may have been destroyed during the solver await
         if (this._isDestroyed()) return;
@@ -284,10 +269,7 @@ class SolverPage {
       } finally {
         if (!this._isDestroyed() && this.scrambleBtn) this.scrambleBtn.disabled = false;
       }
-    };
-
-    // Apply scramble moves through cubeController (updates logical state AND animates 3D cubies)
-    this.cubeController.applyMoves(scramble);
+    });
   }
 
   /**
@@ -378,25 +360,7 @@ class SolverPage {
     if (!this.cubeController) return;
     if (this.cubeController.isBusy()) return;
 
-    const nextMove = this.solution.moves[this.currentIndex];
-
-    // Set callback to proceed index on completion
-    this.cubeController.animationQueue.onQueueComplete = () => {
-      // Guard: page may have been destroyed while animation was running
-      if (this._isDestroyed()) return;
-
-      // Hard-sync materials
-      this.cubeController.syncVisuals();
-
-      this.currentIndex++;
-      this._updateUI();
-
-      // Call recursively
-      this._playNext();
-    };
-
-    // Execute single move turn
-    this.cubeController.applyMoves(nextMove);
+    this._applyPlaybackMove(this.solution.moves[this.currentIndex], 1);
   }
 
   /**
@@ -407,17 +371,7 @@ class SolverPage {
     if (!this.solution || this.currentIndex >= this.solution.moves.length || !this.cubeController || this.cubeController.isBusy()) return;
     this._pause();
 
-    const move = this.solution.moves[this.currentIndex];
-
-    this.cubeController.animationQueue.onQueueComplete = () => {
-      if (this._isDestroyed()) return;
-      this.cubeController.syncVisuals();
-      this.currentIndex++;
-      this._updateUI();
-      this._playNext();
-    };
-
-    this.cubeController.applyMoves(move);
+    this._applyPlaybackMove(this.solution.moves[this.currentIndex], 1);
   }
 
   /**
@@ -429,18 +383,16 @@ class SolverPage {
     this._pause();
 
     const move = this.solution.moves[this.currentIndex - 1];
-    const inverse = getInverseMove(move);
+    this._applyPlaybackMove(getInverseMove(move), -1);
+  }
 
-    this.cubeController.animationQueue.onQueueComplete = () => {
+  _applyPlaybackMove(move, indexChange) {
+    this.cubeController.applyMoves(move, () => {
       if (this._isDestroyed()) return;
-      this.cubeController.syncVisuals();
-      this.currentIndex--;
+      this.currentIndex += indexChange;
       this._updateUI();
       this._playNext();
-    };
-
-    // Apply inverse move visually and logically
-    this.cubeController.applyMoves(inverse);
+    });
   }
 
   /**
@@ -454,9 +406,7 @@ class SolverPage {
     this.currentIndex = 0;
 
     // Load initial scrambled state
-    const initialCube = new CubeState(this.solution.initialState);
-    const faceletStr = CubeStateConverter.toFaceletString(initialCube);
-    this.cubeController.loadKociembaState(faceletStr);
+    this.cubeController.loadState(CubeState.fromSavedFaces(this.solution.initialState));
 
     this._updateUI();
   }
@@ -540,14 +490,6 @@ class SolverPage {
   }
 
   destroy() {
-    // Cut all async callbacks BEFORE disposing so in-flight rAF/timer callbacks
-    // referencing this page cannot touch a destroyed cubeController.
-    if (this.cubeController && this.cubeController.animationQueue) {
-      this.cubeController.animationQueue.onQueueComplete = null;
-      this.cubeController.animationQueue.onMoveComplete  = null;
-      this.cubeController.animationQueue.onMoveStart     = null;
-    }
-
     if (this.cubeController) {
       this.cubeController.dispose();
       this.cubeController = null; // _isDestroyed() now returns true
