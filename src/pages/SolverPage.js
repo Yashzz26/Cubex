@@ -414,6 +414,7 @@ class SolverPage {
       this.cubeController.syncVisuals();
       this.currentIndex++;
       this._updateUI();
+      this._playNext();
     };
 
     this.cubeController.applyMoves(move);
@@ -427,15 +428,15 @@ class SolverPage {
     if (!this.solution || this.currentIndex <= 0 || !this.cubeController || this.cubeController.isBusy()) return;
     this._pause();
 
-    // Decrement index first to target the move we are reverting
-    this.currentIndex--;
-    const move = this.solution.moves[this.currentIndex];
+    const move = this.solution.moves[this.currentIndex - 1];
     const inverse = getInverseMove(move);
 
     this.cubeController.animationQueue.onQueueComplete = () => {
       if (this._isDestroyed()) return;
       this.cubeController.syncVisuals();
+      this.currentIndex--;
       this._updateUI();
+      this._playNext();
     };
 
     // Apply inverse move visually and logically
