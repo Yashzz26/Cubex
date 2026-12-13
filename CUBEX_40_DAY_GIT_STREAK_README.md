@@ -16,7 +16,7 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 2 / 80
+- Completed tasks: 3 / 80
 - Completed days: 1 / 40
 - Current day: 2 (verify against Git and checklist)
 
@@ -52,7 +52,7 @@ Daily log (2026-12-12): Audited all seven routes, the Vite scripts, and the Thre
 
 #### Day 02
 
-- [ ] **02.1 — Build dynamic cube engine**
+- [x] **02.1 — Build dynamic cube engine**
   - Implementation: Represent size, stickers and layer permutations independently of rendering.
   - Acceptance: State round-trips for sizes 2–5.
   - Commit: `Build dynamic cube engine`
@@ -62,7 +62,7 @@ Daily log (2026-12-12): Audited all seven routes, the Vite scripts, and the Thre
   - Acceptance: All four sizes initialize correctly.
   - Commit: `Add cube size selector`
 
-Daily log: Pending — record date, commit hashes, tests, blockers and next step.
+Daily log (2026-12-13): Added size-aware logical state and outer-layer permutations. Round-trip, inverse, and four-turn tests passed for every size from 2×2 to 5×5. The 3×3 move sequence matched cubejs at every step. Verified with `node --test` and `npm run build`. Next: Task 02.2.
 
 #### Day 03
 

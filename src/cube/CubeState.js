@@ -1,12 +1,48 @@
 import { DEFAULT_SOLVED_STATE } from '../utils/constants.js';
 
+export const SUPPORTED_CUBE_SIZES = Object.freeze([2, 3, 4, 5]);
+
+const FACE_ORDER = ['U', 'R', 'F', 'D', 'L', 'B'];
+const EDGE_INDEX = {
+  top: offset => offset,
+  bottom: (offset, size, last) => last * size + offset,
+  left: (offset, size) => offset * size,
+  right: (offset, size, last) => offset * size + last
+};
+
+// Each strip supplies the next one in the cycle. The third entry reverses its index order.
+const CLOCKWISE_STRIPS = {
+  U: [['F', 'top'], ['L', 'top'], ['B', 'top'], ['R', 'top']],
+  D: [['F', 'bottom'], ['R', 'bottom'], ['B', 'bottom'], ['L', 'bottom']],
+  F: [['U', 'bottom'], ['R', 'left'], ['D', 'top', true], ['L', 'right', true]],
+  B: [['U', 'top'], ['L', 'left', true], ['D', 'bottom', true], ['R', 'right']],
+  L: [['U', 'left'], ['F', 'left'], ['D', 'left'], ['B', 'right', true]],
+  R: [['U', 'right'], ['B', 'left', true], ['D', 'right'], ['F', 'right']]
+};
+
 class CubeState {
   /**
-   * Initializes the logical state of the Rubik's Cube.
-   * @param {Object} [initialState] - Pre-configured face state to load.
+   * Initialize a solved cube or copy the supplied sticker faces.
+   * The default size for a fresh cube is 3; saved faces imply their size.
    */
-  constructor(initialState = null) {
-    this.faces = initialState ? this._cloneState(initialState) : this._cloneState(DEFAULT_SOLVED_STATE);
+  constructor(initialState = null, size = initialState ? Math.sqrt(initialState.U?.length) : 3) {
+    if (!SUPPORTED_CUBE_SIZES.includes(size)) {
+      throw new RangeError('Cube size must be 2, 3, 4, or 5');
+    }
+    this.size = size;
+    this.faces = {};
+    const stickersPerFace = size * size;
+    for (const face of FACE_ORDER) {
+      if (initialState) {
+        const stickers = initialState[face];
+        if (!Array.isArray(stickers) || stickers.length !== stickersPerFace) {
+          throw new RangeError(`Face ${face} must have ${stickersPerFace} stickers`);
+        }
+        this.faces[face] = [...stickers];
+      } else {
+        this.faces[face] = Array(stickersPerFace).fill(DEFAULT_SOLVED_STATE[face][0]);
+      }
+    }
   }
 
   /**
@@ -14,9 +50,8 @@ class CubeState {
    */
   static fromSavedFaces(faces) {
     const state = new CubeState(faces);
-    const faceNames = Object.keys(DEFAULT_SOLVED_STATE);
-    if (faceNames.every(face => state.faces[face][4] === face)) {
-      for (const face of faceNames) {
+    if (state.size === 3 && FACE_ORDER.every(face => state.faces[face][4] === face)) {
+      for (const face of FACE_ORDER) {
         state.faces[face] = state.faces[face].map(symbol => DEFAULT_SOLVED_STATE[symbol]?.[4] ?? symbol);
       }
     }
@@ -31,6 +66,7 @@ class CubeState {
     if (!move || move.length === 0) return;
     
     const base = move[0];
+    if (!CLOCKWISE_STRIPS[base]) return;
     const modifier = move.slice(1);
     
     let turns = 1;
@@ -62,29 +98,26 @@ class CubeState {
 
   /**
    * Serializes the sticker colors in face order U, R, F, D, L, B.
-   * @returns {string} The 54-character color string.
+   * @returns {string} The sticker string for the current size.
    */
   serialize() {
-    const order = ['U', 'R', 'F', 'D', 'L', 'B'];
-    return order.map(face => this.faces[face].join('')).join('');
+    return FACE_ORDER.map(face => this.faces[face].join('')).join('');
   }
 
   /**
    * Restores the sticker colors from a string created by serialize().
-   * @param {string} str - 54-character string.
+   * @param {string} str - A string with six faces of size squared.
    */
   deserialize(str) {
-    if (!str || str.length !== 54) {
-      console.error(`Invalid Kociemba serialization string length (${str ? str.length : 0})`);
+    const stickersPerFace = this.size * this.size;
+    if (typeof str !== 'string' || str.length !== FACE_ORDER.length * stickersPerFace) {
+      console.error(`Invalid sticker string length for a ${this.size}×${this.size} cube`);
       return;
     }
-
-    this.faces.U = str.slice(0, 9).split('');
-    this.faces.R = str.slice(9, 18).split('');
-    this.faces.F = str.slice(18, 27).split('');
-    this.faces.D = str.slice(27, 36).split('');
-    this.faces.L = str.slice(36, 45).split('');
-    this.faces.B = str.slice(45, 54).split('');
+    FACE_ORDER.forEach((face, index) => {
+      const start = index * stickersPerFace;
+      this.faces[face] = str.slice(start, start + stickersPerFace).split('');
+    });
   }
 
   /**
@@ -111,102 +144,31 @@ class CubeState {
   }
 
   /**
-   * Helper to perform deep clone on the state object.
-   * @private
-   */
-  _cloneState(state) {
-    return {
-      U: [...state.U],
-      D: [...state.D],
-      L: [...state.L],
-      R: [...state.R],
-      F: [...state.F],
-      B: [...state.B]
-    };
-  }
-
-  /**
-   * Execute 1 clockwise rotation on a face and its adjacent layer edges.
-   * Convention: "clockwise" as seen from outside the face (standard WCA).
-   * @private
+   * Rotate one face and cycle its four adjacent strips clockwise.
+   * Strip order uses the same outside-facing orientation as cubejs.
    */
   _executeClockwiseMove(face) {
-    // 1. Rotate the face tiles clockwise (standard 3×3 rotation)
-    const f = this.faces[face];
-    const prev = [...f];
-    f[0] = prev[6]; f[1] = prev[3]; f[2] = prev[0];
-    f[3] = prev[7]; f[4] = prev[4]; f[5] = prev[1];
-    f[6] = prev[8]; f[7] = prev[5]; f[8] = prev[2];
-
-    // 2. Shift adjacent edge strips
-    // Indices reference: each face is laid out as:
-    //   0 1 2
-    //   3 4 5
-    //   6 7 8
-    switch (face) {
-      case 'U': {
-        // U move cycle (matching cubejs ground truth):
-        // F[0,1,2] ← R[0,1,2] ← B[0,1,2] ← L[0,1,2] ← F[0,1,2]
-        const temp = [this.faces.F[0], this.faces.F[1], this.faces.F[2]];
-        this.faces.F[0] = this.faces.R[0]; this.faces.F[1] = this.faces.R[1]; this.faces.F[2] = this.faces.R[2];
-        this.faces.R[0] = this.faces.B[0]; this.faces.R[1] = this.faces.B[1]; this.faces.R[2] = this.faces.B[2];
-        this.faces.B[0] = this.faces.L[0]; this.faces.B[1] = this.faces.L[1]; this.faces.B[2] = this.faces.L[2];
-        this.faces.L[0] = temp[0];         this.faces.L[1] = temp[1];         this.faces.L[2] = temp[2];
-        break;
-      }
-      case 'D': {
-        // D move cycle (matching cubejs ground truth):
-        // F[6,7,8] ← L[6,7,8] ← B[6,7,8] ← R[6,7,8] ← F[6,7,8]
-        const temp = [this.faces.F[6], this.faces.F[7], this.faces.F[8]];
-        this.faces.F[6] = this.faces.L[6]; this.faces.F[7] = this.faces.L[7]; this.faces.F[8] = this.faces.L[8];
-        this.faces.L[6] = this.faces.B[6]; this.faces.L[7] = this.faces.B[7]; this.faces.L[8] = this.faces.B[8];
-        this.faces.B[6] = this.faces.R[6]; this.faces.B[7] = this.faces.R[7]; this.faces.B[8] = this.faces.R[8];
-        this.faces.R[6] = temp[0];         this.faces.R[7] = temp[1];         this.faces.R[8] = temp[2];
-        break;
-      }
-      case 'F': {
-        // Clockwise from front: U-bottom-row → R-left-col → D-top-row(reversed) → L-right-col(reversed)
-        // U[6,7,8] → R[0,3,6] → D[2,1,0] → L[8,5,2] → U[6,7,8]
-        const temp = [this.faces.U[6], this.faces.U[7], this.faces.U[8]];
-        this.faces.U[6] = this.faces.L[8]; this.faces.U[7] = this.faces.L[5]; this.faces.U[8] = this.faces.L[2];
-        this.faces.L[2] = this.faces.D[0]; this.faces.L[5] = this.faces.D[1]; this.faces.L[8] = this.faces.D[2];
-        this.faces.D[0] = this.faces.R[6]; this.faces.D[1] = this.faces.R[3]; this.faces.D[2] = this.faces.R[0];
-        this.faces.R[0] = temp[0];         this.faces.R[3] = temp[1];         this.faces.R[6] = temp[2];
-        break;
-      }
-      case 'B': {
-        // Clockwise from back: U-top-row(reversed) → L-left-col → D-bottom-row(reversed) → R-right-col
-        // U[2,1,0] → L[0,3,6] → D[6,7,8](reversed) → R[2,5,8] → U[2,1,0]
-        const temp = [this.faces.U[0], this.faces.U[1], this.faces.U[2]];
-        this.faces.U[0] = this.faces.R[2]; this.faces.U[1] = this.faces.R[5]; this.faces.U[2] = this.faces.R[8];
-        this.faces.R[2] = this.faces.D[8]; this.faces.R[5] = this.faces.D[7]; this.faces.R[8] = this.faces.D[6];
-        this.faces.D[6] = this.faces.L[0]; this.faces.D[7] = this.faces.L[3]; this.faces.D[8] = this.faces.L[6];
-        this.faces.L[0] = temp[2];         this.faces.L[3] = temp[1];         this.faces.L[6] = temp[0];
-        break;
-      }
-      case 'L': {
-        // Clockwise from left: U-left-col → F-left-col → D-left-col → B-right-col(reversed)
-        // U[0,3,6] → F[0,3,6] → D[0,3,6] → B[8,5,2] → U[0,3,6]
-        const temp = [this.faces.U[0], this.faces.U[3], this.faces.U[6]];
-        this.faces.U[0] = this.faces.B[8]; this.faces.U[3] = this.faces.B[5]; this.faces.U[6] = this.faces.B[2];
-        this.faces.B[8] = this.faces.D[0]; this.faces.B[5] = this.faces.D[3]; this.faces.B[2] = this.faces.D[6];
-        this.faces.D[0] = this.faces.F[0]; this.faces.D[3] = this.faces.F[3]; this.faces.D[6] = this.faces.F[6];
-        this.faces.F[0] = temp[0];         this.faces.F[3] = temp[1];         this.faces.F[6] = temp[2];
-        break;
-      }
-      case 'R': {
-        // Clockwise from right: U-right-col → B-left-col(reversed) → D-right-col → F-right-col
-        // U[2,5,8] → B[6,3,0] → D[2,5,8] → F[2,5,8] → U[2,5,8]
-        const temp = [this.faces.U[2], this.faces.U[5], this.faces.U[8]];
-        this.faces.U[2] = this.faces.F[2]; this.faces.U[5] = this.faces.F[5]; this.faces.U[8] = this.faces.F[8];
-        this.faces.F[2] = this.faces.D[2]; this.faces.F[5] = this.faces.D[5]; this.faces.F[8] = this.faces.D[8];
-        this.faces.D[2] = this.faces.B[6]; this.faces.D[5] = this.faces.B[3]; this.faces.D[8] = this.faces.B[0];
-        this.faces.B[0] = temp[2];         this.faces.B[3] = temp[1];         this.faces.B[6] = temp[0];
-        break;
+    const size = this.size;
+    const last = size - 1;
+    const stickers = this.faces[face];
+    const previous = [...stickers];
+    for (let row = 0; row < size; row++) {
+      for (let col = 0; col < size; col++) {
+        stickers[col * size + last - row] = previous[row * size + col];
       }
     }
+
+    const strips = CLOCKWISE_STRIPS[face].map(([side, edge, reversed]) => ({
+      stickers: this.faces[side],
+      indices: Array.from({ length: size }, (_, offset) =>
+        EDGE_INDEX[edge](reversed ? last - offset : offset, size, last))
+    }));
+    const values = strips.map(strip => strip.indices.map(index => strip.stickers[index]));
+    strips.forEach((strip, index) => {
+      const incoming = values[(index + strips.length - 1) % strips.length];
+      strip.indices.forEach((sticker, offset) => { strip.stickers[sticker] = incoming[offset]; });
+    });
   }
 }
 
 export default CubeState;
-
