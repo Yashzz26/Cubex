@@ -16,9 +16,9 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 3 / 80
-- Completed days: 1 / 40
-- Current day: 2 (verify against Git and checklist)
+- Completed tasks: 4 / 80
+- Completed days: 2 / 40
+- Current day: 3 (verify against Git and checklist)
 
 | Phase | Days | Tasks | Status |
 |---|---|---:|---|
@@ -57,12 +57,12 @@ Daily log (2026-12-12): Audited all seven routes, the Vite scripts, and the Thre
   - Acceptance: State round-trips for sizes 2–5.
   - Commit: `Build dynamic cube engine`
 
-- [ ] **02.2 — Add cube size selector**
+- [x] **02.2 — Add cube size selector**
   - Implementation: Switch sizes with confirmation for unsaved state.
   - Acceptance: All four sizes initialize correctly.
   - Commit: `Add cube size selector`
 
-Daily log (2026-12-13): Added size-aware logical state and outer-layer permutations. Round-trip, inverse, and four-turn tests passed for every size from 2×2 to 5×5. The 3×3 move sequence matched cubejs at every step. Verified with `node --test` and `npm run build`. Next: Task 02.2.
+Daily log (2026-12-13): Added size-aware logical state and outer-layer permutations. Round-trip, inverse, and four-turn tests passed for every size from 2×2 to 5×5. The 3×3 move sequence matched cubejs at every step. Verified with `node --test` and `npm run build`. The approved Unslop pass added an accessible size selector, a white cube workspace, visible selection and focus, and larger controls. All sizes initialized and switched back to 3×3 at 390, 768, and 1440 px in headless Chrome. Keyboard selection, cancel and confirm, saved history, 3×3 solving, manual handoff, and reduced-motion controls passed. Sizes 2×2, 4×4, and 5×5 use sticker previews until their scheduled 3D rendering tasks. Ten Node tests and the production build passed. Next: Day 03.
 
 #### Day 03
 

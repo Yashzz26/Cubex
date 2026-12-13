@@ -102,27 +102,6 @@
   .page-container {
     padding: var(--spacing-xl) var(--spacing-lg);
   }
-  
-  /* Double-pane solver page setup */
-  .solver-workspace {
-    display: grid;
-    grid-template-columns: 350px 1fr;
-    gap: var(--spacing-lg);
-    height: calc(100vh - 120px);
-    overflow: hidden;
-  }
-  
-  .solver-sidebar {
-    height: 100%;
-    overflow-y: auto;
-    border-right: 1px solid var(--border-color);
-    padding-right: var(--spacing-md);
-  }
-  
-  .solver-cube-area {
-    height: 100%;
-    position: relative;
-  }
 }
 
 /* Print Styles */

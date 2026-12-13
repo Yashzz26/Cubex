@@ -1,16 +1,22 @@
 import CubeController from '../cube/CubeController.js';
 import solutionManager from '../solver/SolutionManager.js';
-import CubeState from '../cube/CubeState.js';
+import CubeState, { SUPPORTED_CUBE_SIZES } from '../cube/CubeState.js';
 import MoveTranslator from '../solver/MoveTranslator.js';
 import { getInverseMove } from '../utils/math.js';
 import ManualNetState from '../manual/ManualNetState.js';
 import storageManager from '../storage/StorageManager.js';
 import ScrambleGenerator from '../practice/ScrambleGenerator.js';
+import { COLORS, COLOR_HEX } from '../utils/constants.js';
+
+const DEFAULT_CUBE_SIZE = 3;
+const FACE_LABELS = { U: 'Up', L: 'Left', F: 'Front', R: 'Right', B: 'Back', D: 'Down' };
+const EMPTY_MOVE_LIST = 'Scramble the cube to see the moves';
 
 class SolverPage {
   constructor() {
     this.name = 'SolverPage';
     this.cubeController = null;
+    this.size = DEFAULT_CUBE_SIZE;
     
     // Playback state variables
     this.solution = null;
@@ -20,100 +26,73 @@ class SolverPage {
   }
 
   render() {
+    const sizes = SUPPORTED_CUBE_SIZES.map(size => `
+      <label class="solver-size">
+        <input type="radio" name="cube-size" value="${size}" ${size === DEFAULT_CUBE_SIZE ? 'checked' : ''}>
+        <span class="solver-size-label">
+          ${size}×${size}<span class="solver-size-check" aria-hidden="true">✓</span>
+        </span>
+      </label>
+    `).join('');
+
     return `
-      <div class="solver-workspace animate-fade-in">
-        <!-- Sidebar controls (Left Pane) -->
-        <aside class="solver-sidebar card" style="display: flex; flex-direction: column; gap: var(--spacing-lg);">
-          <div>
-            <h2 class="section-title">Visual Solver</h2>
-            <p class="text-sm text-secondary">Interact with the playback engine below.</p>
-          </div>
-          
-          <!-- Scramble test utility for Phase 6 manual verification -->
-          <div class="test-utilities" style="display: flex; flex-direction: column; gap: var(--spacing-xs);">
-            <p class="text-xs font-bold text-muted" style="text-transform: uppercase; letter-spacing: 0.05em;">Debug Scrambler</p>
-            <button id="test-scramble-btn" class="btn btn-secondary" style="width: 100%; justify-content: center;">
-              <i class="bx bx-shuffle"></i> Apply Test Scramble ("R U R' U'")
-            </button>
-          </div>
+      <div class="solver-workspace">
+        <header class="solver-setup">
+          <h2>Visual Solver</h2>
+          <fieldset class="solver-size-fieldset">
+            <legend>Cube size</legend>
+            <div class="solver-size-options">${sizes}</div>
+          </fieldset>
+        </header>
 
-          <div class="solver-status" style="padding: var(--spacing-md); background: rgba(0,0,0,0.2); border-radius: var(--radius-md); border: 1px solid var(--border-color);">
-            <p class="text-xs text-muted" style="text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Cube Status</p>
-            <p id="cube-status-text" class="font-semibold" style="margin-top: var(--spacing-xs); display: flex; align-items: center; gap: var(--spacing-xs);">
-              <span style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--success); display: inline-block;"></span>
-              Solved
-            </p>
-          </div>
+        <div id="solver-cube-canvas" class="solver-cube-area" role="region" aria-label="3×3 cube"></div>
 
-          <!-- Move Highlight List -->
-          <div class="move-list-section" style="display: flex; flex-direction: column; gap: var(--spacing-xs); flex: 1; min-height: 120px;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span class="text-sm font-semibold">Move Sequence</span>
-              <span id="move-count-indicator" class="text-xs text-muted">0 Moves</span>
+        <section class="solver-controls" aria-label="Cube controls">
+          <div class="solver-status">
+            <p id="cube-status-text" role="status">Solved</p>
+            <button id="test-scramble-btn" type="button">Scramble</button>
+          </div>
+          <div id="solver-playback">
+            <div class="solver-playback-options">
+              <label for="speed-select">Speed</label>
+              <select id="speed-select">
+                <option value="0.5">0.5×</option>
+                <option value="1.0" selected>1×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2.0">2×</option>
+              </select>
+              <label class="solver-edu-toggle"><input type="checkbox" id="edu-toggle" checked> Show instructions</label>
             </div>
-            
-            <div id="move-sequence-container" style="background: rgba(0,0,0,0.15); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: var(--spacing-md); display: flex; gap: var(--spacing-sm); flex-wrap: wrap; align-content: flex-start; overflow-y: auto; height: 120px; font-family: monospace; font-size: 1.1rem;">
-              <span class="text-muted text-sm" style="font-family: var(--font-sans);">Apply a scramble to generate solution...</span>
-            </div>
-          </div>
-
-          <!-- Playback instructions panel -->
-          <div id="instruction-panel" class="instruction-panel" style="padding: var(--spacing-md); background: var(--surface-color); border: 1px solid var(--border-color); border-radius: var(--radius-md); display: none;">
-            <p class="text-xs text-muted" style="text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; margin-bottom: 4px;">Instruction</p>
-            <p id="instruction-text" class="text-sm font-medium">Ready to play...</p>
-          </div>
-
-          <!-- Playback controls -->
-          <div class="solution-playback" style="margin-top: auto; display: flex; flex-direction: column; gap: var(--spacing-md); border-top: 1px solid var(--border-color); padding-top: var(--spacing-lg);">
-            
-            <!-- Speed & Edu Toggles -->
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm);">
-              <div style="display: flex; align-items: center; gap: var(--spacing-xs);">
-                <label for="speed-select" class="text-xs text-secondary font-medium">Speed:</label>
-                <select id="speed-select" style="background: var(--surface-color); border: 1px solid var(--border-color); font-size: 0.8rem; padding: 2px 6px; border-radius: var(--radius-sm); color: var(--text-primary);">
-                  <option value="0.5">0.5x</option>
-                  <option value="1.0" selected>1.0x</option>
-                  <option value="1.5">1.5x</option>
-                  <option value="2.0">2.0x</option>
-                </select>
-              </div>
-
-              <div style="display: flex; align-items: center; gap: var(--spacing-xs);">
-                <input type="checkbox" id="edu-toggle" checked style="cursor: pointer;">
-                <label for="edu-toggle" class="text-xs text-secondary font-medium" style="cursor: pointer; user-select: none;">Educational text</label>
-              </div>
-            </div>
-
-            <!-- Main Control Buttons -->
-            <div class="playback-controls" style="display: flex; justify-content: center; gap: var(--spacing-md);">
-              <button id="restart-btn" class="btn-icon" title="Reset to Start" disabled><i class="bx bx-reset"></i></button>
-              <button id="prev-btn" class="btn-icon" title="Step Back" disabled><i class="bx bx-chevron-left"></i></button>
-              <button id="play-pause-btn" class="btn-icon" style="background-color: var(--primary-cta); color: white; border: none;" title="Play" disabled><i class="bx bx-play"></i></button>
-              <button id="next-btn" class="btn-icon" title="Step Forward" disabled><i class="bx bx-chevron-right"></i></button>
+            <div class="solver-playback-buttons">
+              <button id="restart-btn" type="button" aria-label="Restart" title="Restart" disabled><i class="bx bx-reset" aria-hidden="true"></i></button>
+              <button id="prev-btn" type="button" aria-label="Previous move" title="Previous move" disabled><i class="bx bx-chevron-left" aria-hidden="true"></i></button>
+              <button id="play-pause-btn" type="button" aria-label="Play" title="Play" disabled><i class="bx bx-play" aria-hidden="true"></i></button>
+              <button id="next-btn" type="button" aria-label="Next move" title="Next move" disabled><i class="bx bx-chevron-right" aria-hidden="true"></i></button>
             </div>
           </div>
-        </aside>
+        </section>
 
-        <!-- 3D Cube rendering container (Right Pane) -->
-        <main id="solver-cube-canvas" class="solver-cube-area" style="min-height: 400px; background-color: var(--surface-color); border: 1px solid var(--border-color); border-radius: var(--radius-lg); position: relative; overflow: hidden; box-shadow: var(--shadow-md);">
-          <!-- Three.js Canvas will mount here -->
-        </main>
+        <section class="solver-moves" aria-label="Move sequence">
+          <div class="solver-moves-header">
+            <h3>Moves</h3>
+            <span id="move-count-indicator">0 moves</span>
+          </div>
+          <div id="move-sequence-container" class="solver-move-list">Scramble the cube to see the moves</div>
+          <div id="instruction-panel" class="solver-instructions" hidden>
+            <h3>Instruction</h3>
+            <p id="instruction-text"></p>
+          </div>
+        </section>
       </div>
     `;
   }
 
   mount() {
-    const container = document.getElementById('solver-cube-canvas');
-    if (container) {
-      container.innerHTML = '';
-      
-      this.cubeController = new CubeController(container, {
-        autoRotate: false,
-        enableZoom: true,
-        enablePan: false,
-        cameraPos: [4.2, 4.2, 6.2]
-      });
-    }
+    this.cubeCanvas = document.getElementById('solver-cube-canvas');
+    this.sizeInputs = [...document.querySelectorAll('input[name="cube-size"]')];
+    this.sizeInputs.forEach(input => {
+      input.addEventListener('change', () => this._switchSize(Number(input.value)));
+    });
 
     // Bind DOM controls
     this.scrambleBtn = document.getElementById('test-scramble-btn');
@@ -147,11 +126,7 @@ class SolverPage {
 
     if (this.speedSelect) {
       this.speedSelect.addEventListener('change', (e) => {
-        const speed = parseFloat(e.target.value);
-        this.speed = speed;
-        if (this.cubeController) {
-          this.cubeController.setSpeed(speed);
-        }
+        this.cubeController?.setSpeed(Number(e.target.value));
       });
     }
 
@@ -162,19 +137,81 @@ class SolverPage {
       });
     }
 
+    this._renderSize();
+
     console.log('SolverPage mounted');
 
     // Check if ManualPage handed off a pending cube state to solve
     this._checkPendingState();
   }
 
-  /**
-   * Returns true if this page has been destroyed (navigation away).
-   * Used to guard async callbacks that may fire after teardown.
-   * @private
-   */
-  _isDestroyed() {
-    return this.cubeController === null;
+  _switchSize(size) {
+    if (size === this.size || !SUPPORTED_CUBE_SIZES.includes(size)) return;
+
+    const controller = this.cubeController;
+    const hasWork = controller && (controller.isBusy() || !controller.getState().isSolved() || this.currentIndex > 0);
+    if (hasWork && !window.confirm('Switch size and reset the current cube and playback position?')) {
+      const current = this.sizeInputs.find(input => Number(input.value) === this.size);
+      current.checked = true;
+      current.focus();
+      return;
+    }
+
+    controller?.dispose();
+    this.cubeController = null;
+    this.size = size;
+    this.solution = null;
+    this.currentIndex = 0;
+    this.isPlaying = false;
+    this._renderSize();
+  }
+
+  _renderSize() {
+    const isSolverSize = this.size === DEFAULT_CUBE_SIZE;
+    this.cubeCanvas.replaceChildren();
+    this.cubeCanvas.setAttribute('aria-label', `${this.size}×${this.size} cube`);
+    this.scrambleBtn.hidden = !isSolverSize;
+    this.scrambleBtn.disabled = !isSolverSize;
+    document.getElementById('solver-playback').hidden = !isSolverSize;
+    const moves = document.querySelector('.solver-moves');
+    moves.hidden = !isSolverSize;
+    document.getElementById('move-count-indicator').textContent = '0 moves';
+    document.getElementById('move-sequence-container').textContent = EMPTY_MOVE_LIST;
+
+    if (isSolverSize) {
+      this.cubeController = new CubeController(this.cubeCanvas, {
+        autoRotate: false,
+        enableZoom: true,
+        enablePan: false,
+        cameraPos: [4.2, 4.2, 6.2]
+      });
+      this.cubeController.setSpeed(Number(this.speedSelect.value));
+    } else {
+      this._renderStickerPreview(new CubeState(null, this.size));
+    }
+    this._updateUI();
+  }
+
+  _renderStickerPreview(state) {
+    const faces = Object.entries(FACE_LABELS).map(([face, label]) => `
+      <div class="solver-preview-face" data-face="${face}" aria-label="${label} face">
+        ${state.faces[face].map(color =>
+          `<span class="solver-preview-sticker" style="--sticker-color: ${COLOR_HEX[COLORS[color]]}" aria-hidden="true"></span>`
+        ).join('')}
+      </div>
+    `).join('');
+
+    this.cubeCanvas.innerHTML = `
+      <figure class="solver-preview">
+        <div class="solver-cube-net" style="--face-size: ${state.size}" role="img" aria-label="Solved ${state.size}×${state.size} sticker layout">${faces}</div>
+        <figcaption>3D playback is available for 3×3</figcaption>
+      </figure>
+    `;
+  }
+
+  _setStatus(status) {
+    const element = document.getElementById('cube-status-text');
+    if (element) element.textContent = status;
   }
 
   /**
@@ -182,6 +219,8 @@ class SolverPage {
    * @private
    */
   async _checkPendingState() {
+    const controller = this.cubeController;
+    if (!controller) return;
     const pending = storageManager.getItem('pending_state');
     if (pending) {
       storageManager.removeItem('pending_state');
@@ -189,22 +228,22 @@ class SolverPage {
         const netState = new ManualNetState();
         netState.fromJSON(pending);
         const cubeState = netState.toCubeState();
-        if (this._isDestroyed()) return;
-        this.cubeController.loadState(cubeState);
+        controller.loadState(cubeState);
         const sol = await solutionManager.generateSolution(cubeState);
-        if (this._isDestroyed()) return; // page navigated away during await
+        if (this.cubeController !== controller) return;
         this._loadSolution(sol);
       } catch (err) {
         console.error('Failed to load pending manual state into solver:', err);
       }
     }
 
+    if (this.cubeController !== controller) return;
+
     // Check for a solution replayed from History page
     const replay = storageManager.getItem('replay_solution');
     if (replay) {
       storageManager.removeItem('replay_solution');
       try {
-        if (this._isDestroyed()) return;
         // Load the initial visual state from saved face colors
         if (replay.initialState) {
           this.cubeController.loadState(CubeState.fromSavedFaces(replay.initialState));
@@ -221,53 +260,34 @@ class SolverPage {
    * Scrambles the cube with a test move and triggers solution generation.
    * @private
    */
-  async _applyTestScramble() {
-    if (!this.cubeController || this.cubeController.isBusy()) return;
+  _applyTestScramble() {
+    const controller = this.cubeController;
+    if (!controller || controller.isBusy()) return;
 
-    this._pause();
     this.solution = null;
     this.currentIndex = 0;
+    this._pause();
+    document.getElementById('move-count-indicator').textContent = '0 moves';
+    document.getElementById('move-sequence-container').textContent = EMPTY_MOVE_LIST;
+    controller.loadState();
 
-    // Reset visual and logical cube to solved state cleanly first
-    this.cubeController.loadState();
-    this._updateUI();
-
-    // Generate a random 6-move WCA-compliant scramble
-    const scramble = ScrambleGenerator.generate(6);
-    console.log(`Applying scramble: "${scramble}"`);
-
-    // Disable scramble button during animation and computation
-    if (this.scrambleBtn) this.scrambleBtn.disabled = true;
-
-    // Calculate the solution once the scramble is visible.
-    this.cubeController.applyMoves(scramble, async () => {
-      if (this._isDestroyed()) return;
+    this.scrambleBtn.disabled = true;
+    this._setStatus('Scrambling…');
+    controller.applyMoves(ScrambleGenerator.generate(6), async () => {
+      if (this.cubeController !== controller) return;
 
       try {
-        const statusText = document.getElementById('cube-status-text');
-        if (statusText) {
-          statusText.innerHTML = '<span style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--warning); display: inline-block;"></span> Calculating Solution...';
-        }
+        this._setStatus('Calculating solution…');
+        const solution = await solutionManager.generateSolution(controller.getState());
+        if (this.cubeController !== controller) return;
 
-        const sol = await solutionManager.generateSolution(this.cubeController.getState());
-
-        // Guard again: page may have been destroyed during the solver await
-        if (this._isDestroyed()) return;
-
-        this._loadSolution(sol);
-
-        // Auto-play solution
+        this._loadSolution(solution);
         this._play();
-      } catch (err) {
-        console.error('Failed to generate solution:', err);
-        if (!this._isDestroyed()) {
-          const statusText = document.getElementById('cube-status-text');
-          if (statusText) {
-            statusText.innerHTML = '<span style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--danger); display: inline-block;"></span> Solution Failed';
-          }
-        }
+      } catch (error) {
+        console.error('Failed to generate solution:', error);
+        if (this.cubeController === controller) this._setStatus('Solution failed');
       } finally {
-        if (!this._isDestroyed() && this.scrambleBtn) this.scrambleBtn.disabled = false;
+        if (this.cubeController === controller) this.scrambleBtn.disabled = false;
       }
     });
   }
@@ -281,37 +301,13 @@ class SolverPage {
     this.currentIndex = 0;
     this.isPlaying = false;
 
-    // Bug 8: Handle already-solved cube gracefully
+    const moveList = document.getElementById('move-sequence-container');
+    document.getElementById('move-count-indicator').textContent = `${sol.moveCount} moves`;
     if (sol.moves.length === 0) {
-      const statusText = document.getElementById('cube-status-text');
-      if (statusText) {
-        statusText.innerHTML = '<span style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--success); display: inline-block;"></span> Already Solved!';
-      }
-      const moveSeqContainer = document.getElementById('move-sequence-container');
-      const moveCountIndicator = document.getElementById('move-count-indicator');
-      if (moveCountIndicator) moveCountIndicator.textContent = '0 Moves';
-      if (moveSeqContainer) moveSeqContainer.innerHTML = '<span class="text-muted text-sm" style="font-family: var(--font-sans);">Cube is already in a solved state.</span>';
-      const instructionPanel = document.getElementById('instruction-panel');
-      const instructionText = document.getElementById('instruction-text');
-      if (instructionPanel) instructionPanel.style.display = 'block';
-      if (instructionText) instructionText.innerHTML = '<span style="color: var(--success); font-weight: 700;"><i class="bx bx-check-circle"></i> Cube is already solved!</span>';
-      return;
-    }
-
-    // Bug 2: Guard null button refs before setting disabled state
-    if (this.playPauseBtn) this.playPauseBtn.disabled = false;
-    if (this.prevBtn)      this.prevBtn.disabled = false;
-    if (this.nextBtn)      this.nextBtn.disabled = false;
-    if (this.restartBtn)   this.restartBtn.disabled = false;
-
-    // Render move spans in list
-    const moveSeqContainer = document.getElementById('move-sequence-container');
-    const moveCountIndicator = document.getElementById('move-count-indicator');
-
-    if (moveSeqContainer && moveCountIndicator) {
-      moveCountIndicator.textContent = `${sol.moveCount} Moves`;
-      moveSeqContainer.innerHTML = sol.moves
-        .map((m, idx) => `<span class="move-token" id="move-token-${idx}" style="padding: 2px 6px; border-radius: 4px; color: var(--text-secondary); transition: all var(--transition-fast);">${m}</span>`)
+      moveList.textContent = 'The cube is already solved';
+    } else {
+      moveList.innerHTML = sol.moves
+        .map((move, index) => `<span class="move-token" id="move-token-${index}">${move}</span>`)
         .join('');
     }
 
@@ -387,8 +383,9 @@ class SolverPage {
   }
 
   _applyPlaybackMove(move, indexChange) {
-    this.cubeController.applyMoves(move, () => {
-      if (this._isDestroyed()) return;
+    const controller = this.cubeController;
+    controller.applyMoves(move, () => {
+      if (this.cubeController !== controller) return;
       this.currentIndex += indexChange;
       this._updateUI();
       this._playNext();
@@ -416,83 +413,46 @@ class SolverPage {
    * @private
    */
   _updateUI() {
-    // 1. Play/Pause Button Icon Toggle
+    const moveCount = this.solution?.moves.length ?? 0;
+    const atEnd = this.currentIndex === moveCount;
     if (this.playPauseBtn) {
-      this.playPauseBtn.innerHTML = this.isPlaying ? '<i class="bx bx-pause"></i>' : '<i class="bx bx-play"></i>';
+      const action = this.isPlaying ? 'Pause' : 'Play';
+      this.playPauseBtn.innerHTML = `<i class="bx bx-${action.toLowerCase()}" aria-hidden="true"></i>`;
+      this.playPauseBtn.setAttribute('aria-label', action);
+      this.playPauseBtn.title = action;
+      this.playPauseBtn.disabled = atEnd;
     }
+    if (this.prevBtn) this.prevBtn.disabled = this.currentIndex === 0;
+    if (this.nextBtn) this.nextBtn.disabled = atEnd;
+    if (this.restartBtn) this.restartBtn.disabled = moveCount === 0;
 
-    // 2. Status Color and Text
-    const statusText = document.getElementById('cube-status-text');
-    if (statusText) {
-      if (this.solution) {
-        const isSolved = this.currentIndex === this.solution.moves.length;
-        statusText.innerHTML = isSolved
-          ? '<span style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--success); display: inline-block;"></span> Solved'
-          : '<span style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--warning); display: inline-block;"></span> Playback Active';
-      } else {
-        statusText.innerHTML = '<span style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--success); display: inline-block;"></span> Solved';
+    this._setStatus(this.size !== DEFAULT_CUBE_SIZE ? 'Solved preview' : atEnd ? 'Solved' : 'Solution ready');
+
+    this.solution?.moves.forEach((_, index) => {
+      const token = document.getElementById(`move-token-${index}`);
+      token?.classList.toggle('is-current', index === this.currentIndex);
+      token?.classList.toggle('is-complete', index < this.currentIndex);
+      if (index === this.currentIndex) token?.setAttribute('aria-current', 'step');
+      else token?.removeAttribute('aria-current');
+    });
+
+    const instructions = document.getElementById('instruction-panel');
+    const instruction = document.getElementById('instruction-text');
+    if (instructions && instruction) {
+      instructions.hidden = !this.solution || !this.eduMode;
+      if (!instructions.hidden) {
+        const move = this.solution.moves[this.currentIndex];
+        instruction.textContent = atEnd
+          ? 'Cube solved'
+          : `${move} · ${MoveTranslator.translate(move)}`;
       }
-    }
-
-    // 3. Highlight current move token
-    if (this.solution) {
-      this.solution.moves.forEach((_, idx) => {
-        const token = document.getElementById(`move-token-${idx}`);
-        if (token) {
-          if (idx === this.currentIndex) {
-            // Bug 5: Removed duplicate token.style.color that was always overridden
-            token.style.fontWeight = 'bold';
-            token.style.backgroundColor = 'var(--primary-cta)';
-            token.style.color = '#ffffff';
-          } else if (idx < this.currentIndex) {
-            token.style.color = 'var(--text-muted)';
-            token.style.fontWeight = 'normal';
-            token.style.backgroundColor = 'transparent';
-            token.style.textDecoration = 'line-through';
-          } else {
-            token.style.color = 'var(--text-secondary)';
-            token.style.fontWeight = 'normal';
-            token.style.backgroundColor = 'transparent';
-            token.style.textDecoration = 'none';
-          }
-        }
-      });
-    }
-
-    // 4. Instructions panel rendering
-    const instructionPanel = document.getElementById('instruction-panel');
-    const instructionText = document.getElementById('instruction-text');
-    
-    if (instructionPanel && instructionText) {
-      if (this.solution && this.eduMode) {
-        instructionPanel.style.display = 'block';
-        if (this.currentIndex < this.solution.moves.length) {
-          const move = this.solution.moves[this.currentIndex];
-          instructionText.innerHTML = `
-            <span style="font-weight: 700; color: var(--primary-cta);">${move}</span>: 
-            ${MoveTranslator.translate(move)}
-            <p class="text-xs text-muted" style="margin-top: 4px;">Move ${this.currentIndex + 1} of ${this.solution.moveCount}</p>
-          `;
-        } else {
-          instructionText.innerHTML = `<span style="color: var(--success); font-weight: 700;"><i class="bx bx-check-circle"></i> Cube Solved!</span>`;
-        }
-      } else {
-        instructionPanel.style.display = 'none';
-      }
-    }
-
-    // 5. Button bounds controls — Bug H: guard null refs
-    if (this.solution) {
-      if (this.prevBtn)      this.prevBtn.disabled      = this.currentIndex === 0;
-      if (this.nextBtn)      this.nextBtn.disabled      = this.currentIndex === this.solution.moves.length;
-      if (this.playPauseBtn) this.playPauseBtn.disabled = this.currentIndex === this.solution.moves.length;
     }
   }
 
   destroy() {
     if (this.cubeController) {
       this.cubeController.dispose();
-      this.cubeController = null; // _isDestroyed() now returns true
+      this.cubeController = null;
       console.log('SolverPage resources cleaned up');
     }
 
