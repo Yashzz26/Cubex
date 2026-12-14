@@ -13,22 +13,24 @@ class CubeController {
   constructor(container, options = {}) {
     this.container = container;
     this.options = {
+      size: 3,
       autoRotate: false,
       autoRotateSpeed: 0.005,
       ...options
     };
+    this.size = this.options.size;
 
     // 1. Initialize Scene
     this.cubeScene = new CubeScene(this.container, this.options);
 
     // 2. Initialize Cube Model
-    this.cubeModel = new CubeModel();
+    this.cubeModel = new CubeModel(this.size);
 
     // 3. Add model to scene
     this.cubeScene.scene.add(this.cubeModel.getGroup());
 
     // 4. Initialize Logical Cube State
-    this.cubeState = new CubeState();
+    this.cubeState = new CubeState(null, this.size);
 
     // 5. Initialize Rotation and Animation Queue
     this.rotationEngine = new RotationEngine(this.cubeModel, this.cubeScene);
@@ -102,7 +104,7 @@ class CubeController {
   }
 
   /** Replace the cube with a copy of the supplied state, or reset it to solved. */
-  loadState(cubeState = new CubeState()) {
+  loadState(cubeState = new CubeState(null, this.size)) {
     this.cubeState = cubeState.clone();
     this.syncVisuals();
   }
@@ -168,6 +170,7 @@ class CubeController {
       this.animationQueue = null;
     }
     this.rotationEngine = null;
+    this.cubeModel?.dispose();
     this.cubeModel = null;
     this.cubeState = null;
 

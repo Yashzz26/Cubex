@@ -1,17 +1,28 @@
 import * as THREE from 'three';
 import { COLOR_HEX } from '../utils/constants.js';
+import { SUPPORTED_CUBE_SIZES } from './CubeState.js';
+
+const BASE_CUBE_SPAN = 3.03;
 
 class CubeModel {
-  constructor() {
+  constructor(size = 3) {
+    if (!SUPPORTED_CUBE_SIZES.includes(size)) {
+      throw new RangeError('Cube size must be 2, 3, 4, or 5');
+    }
+
+    this.size = size;
     this.group = new THREE.Group();
     this.cubies = [];
-    this.spacing = 1.01; // Spacing multiplier for cubie positions
+    this.geometries = [];
 
-    // Core dimensions
-    this.cubieSize = 0.98;
-    this.stickerSize = 0.80;
-    this.stickerRadius = 0.15;
-    this.stickerOffset = 0.491; // Slightly offset from core center to avoid z-fighting
+    // Keep overall cube footprint consistent across sizes while preserving 3x3 dimensions.
+    this.spacing = BASE_CUBE_SPAN / size;
+    const scale = this.spacing / 1.01;
+    this.cubieSize = 0.98 * scale;
+    this.stickerSize = 0.80 * scale;
+    this.stickerRadius = 0.15 * scale;
+    this.stickerOffset = this.cubieSize / 2 + 0.001;
+    this.halfOffset = (size - 1) / 2;
 
     this._initMaterials();
     this._buildCube();
@@ -63,7 +74,7 @@ class CubeModel {
   }
 
   /**
-   * Construct 27 cubie groups and place them in 3D grid space.
+   * Construct outer cubie groups for the configured size and place them in 3D grid space.
    * @private
    */
   _buildCube() {
@@ -71,71 +82,39 @@ class CubeModel {
       this._createRoundedRectShape(this.stickerSize, this.stickerSize, this.stickerRadius)
     );
     const coreGeo = new THREE.BoxGeometry(this.cubieSize, this.cubieSize, this.cubieSize);
+    this.geometries.push(stickerGeo, coreGeo);
 
-    // Iterate through coordinates X, Y, Z from -1 to 1
-    for (let x = -1; x <= 1; x++) {
-      for (let y = -1; y <= 1; y++) {
-        for (let z = -1; z <= 1; z++) {
-          // Avoid geometry for internal core (0,0,0) as it is never visible
-          if (x === 0 && y === 0 && z === 0) continue;
+    const last = this.size - 1;
+    const stickerFaces = [
+      { test: (_, iy) => iy === last, color: 'W', pos: [0, this.stickerOffset, 0], rot: [-Math.PI / 2, 0, 0] },
+      { test: (_, iy) => iy === 0, color: 'Y', pos: [0, -this.stickerOffset, 0], rot: [Math.PI / 2, 0, 0] },
+      { test: (ix) => ix === 0, color: 'O', pos: [-this.stickerOffset, 0, 0], rot: [0, -Math.PI / 2, 0] },
+      { test: (ix) => ix === last, color: 'R', pos: [this.stickerOffset, 0, 0], rot: [0, Math.PI / 2, 0] },
+      { test: (_, __, iz) => iz === last, color: 'G', pos: [0, 0, this.stickerOffset], rot: [0, 0, 0] },
+      { test: (_, __, iz) => iz === 0, color: 'B', pos: [0, 0, -this.stickerOffset], rot: [0, Math.PI, 0] }
+    ];
 
-          // Create a group for this cubie to group core + stickers together
+    for (let ix = 0; ix < this.size; ix++) {
+      for (let iy = 0; iy < this.size; iy++) {
+        for (let iz = 0; iz < this.size; iz++) {
+          if (ix > 0 && ix < last && iy > 0 && iy < last && iz > 0 && iz < last) continue;
+
+          const x = ix - this.halfOffset;
+          const y = iy - this.halfOffset;
+          const z = iz - this.halfOffset;
+
           const cubie = new THREE.Group();
           cubie.position.set(x * this.spacing, y * this.spacing, z * this.spacing);
-          
-          // Store logical initial coordinates for identification/tracking
-          cubie.userData = { initialPos: { x, y, z } };
+          cubie.userData = { initialPos: { x, y, z }, gridPos: { ix, iy, iz } };
 
-          // Add dark plastic core mesh
           const coreMesh = new THREE.Mesh(coreGeo, this.coreMaterial);
           cubie.add(coreMesh);
 
-          // Add outer stickers depending on coordinate boundaries
-          
-          // Up (+Y) - White (default 'W')
-          if (y === 1) {
-            const sticker = new THREE.Mesh(stickerGeo, this.stickerMaterials.W);
-            sticker.position.set(0, this.stickerOffset, 0);
-            sticker.rotation.x = -Math.PI / 2;
-            sticker.userData = { isSticker: true };
-            cubie.add(sticker);
-          }
-          // Down (-Y) - Yellow (default 'Y')
-          if (y === -1) {
-            const sticker = new THREE.Mesh(stickerGeo, this.stickerMaterials.Y);
-            sticker.position.set(0, -this.stickerOffset, 0);
-            sticker.rotation.x = Math.PI / 2;
-            sticker.userData = { isSticker: true };
-            cubie.add(sticker);
-          }
-          // Left (-X) - Orange (default 'O')
-          if (x === -1) {
-            const sticker = new THREE.Mesh(stickerGeo, this.stickerMaterials.O);
-            sticker.position.set(-this.stickerOffset, 0, 0);
-            sticker.rotation.y = -Math.PI / 2;
-            sticker.userData = { isSticker: true };
-            cubie.add(sticker);
-          }
-          // Right (+X) - Red (default 'R')
-          if (x === 1) {
-            const sticker = new THREE.Mesh(stickerGeo, this.stickerMaterials.R);
-            sticker.position.set(this.stickerOffset, 0, 0);
-            sticker.rotation.y = Math.PI / 2;
-            sticker.userData = { isSticker: true };
-            cubie.add(sticker);
-          }
-          // Front (+Z) - Green (default 'G')
-          if (z === 1) {
-            const sticker = new THREE.Mesh(stickerGeo, this.stickerMaterials.G);
-            sticker.position.set(0, 0, this.stickerOffset);
-            sticker.userData = { isSticker: true };
-            cubie.add(sticker);
-          }
-          // Back (-Z) - Blue (default 'B')
-          if (z === -1) {
-            const sticker = new THREE.Mesh(stickerGeo, this.stickerMaterials.B);
-            sticker.position.set(0, 0, -this.stickerOffset);
-            sticker.rotation.y = Math.PI;
+          for (const spec of stickerFaces) {
+            if (!spec.test(ix, iy, iz)) continue;
+            const sticker = new THREE.Mesh(stickerGeo, this.stickerMaterials[spec.color]);
+            sticker.position.set(...spec.pos);
+            sticker.rotation.set(...spec.rot);
             sticker.userData = { isSticker: true };
             cubie.add(sticker);
           }
@@ -149,21 +128,23 @@ class CubeModel {
 
   /**
    * Synchronize the visual 3D cube sticker materials with a logical CubeState object.
-   * Uses projection formulas to determine current face + index from world coordinates.
+   * Uses projection formulas to determine current face + index from group-local coordinates.
    * @param {CubeState} cubeState - The logical state to read colors from.
    */
   syncFromLogicalState(cubeState) {
-    const worldPos = new THREE.Vector3();
+    if (!cubeState || cubeState.size !== this.size) return;
+
+    this.group.updateMatrixWorld(true);
+    const stickerPos = new THREE.Vector3();
 
     this.cubies.forEach(cubie => {
       cubie.children.forEach(child => {
-        // Skip core body, only process sticker meshes
         if (!child.userData.isSticker) return;
 
-        // Extract sticker's current global position
-        child.getWorldPosition(worldPos);
+        child.getWorldPosition(stickerPos);
+        this.group.worldToLocal(stickerPos);
 
-        const { face, index } = this._getFaceAndIndexFromWorldPos(worldPos);
+        const { face, index } = this._getFaceAndIndexFromWorldPos(stickerPos);
         const colorCode = cubeState.faces[face][index];
 
         const targetMaterial = this.stickerMaterials[colorCode];
@@ -175,40 +156,60 @@ class CubeModel {
   }
 
   /**
-   * Determine face character (U/D/L/R/F/B) and grid index (0-8) based on world coordinates.
+   * Determine face character (U/D/L/R/F/B) and grid index based on group-local coordinates.
    * @private
    */
-  _getFaceAndIndexFromWorldPos(worldPos) {
-    const x = Math.round(worldPos.x / this.spacing);
-    const y = Math.round(worldPos.y / this.spacing);
-    const z = Math.round(worldPos.z / this.spacing);
+  _getFaceAndIndexFromWorldPos(localPos) {
+    const size = this.size;
+    const last = size - 1;
+    const clampGrid = (value) => Math.max(0, Math.min(last, Math.round(value / this.spacing + this.halfOffset)));
 
-    const absX = Math.abs(worldPos.x);
-    const absY = Math.abs(worldPos.y);
-    const absZ = Math.abs(worldPos.z);
+    const ix = clampGrid(localPos.x);
+    const iy = clampGrid(localPos.y);
+    const iz = clampGrid(localPos.z);
+
+    const absX = Math.abs(localPos.x);
+    const absY = Math.abs(localPos.y);
+    const absZ = Math.abs(localPos.z);
 
     if (absY > absX && absY > absZ) {
-      // Y is dominant (U or D face)
-      if (worldPos.y > 0) {
-        return { face: 'U', index: (z + 1) * 3 + (x + 1) };
-      } else {
-        return { face: 'D', index: (1 - z) * 3 + (x + 1) };
-      }
-    } else if (absX > absY && absX > absZ) {
-      // X is dominant (L or R face)
-      if (worldPos.x > 0) {
-        return { face: 'R', index: (1 - y) * 3 + (1 - z) };
-      } else {
-        return { face: 'L', index: (1 - y) * 3 + (z + 1) };
-      }
-    } else {
-      // Z is dominant (F or B face)
-      if (worldPos.z > 0) {
-        return { face: 'F', index: (1 - y) * 3 + (x + 1) };
-      } else {
-        return { face: 'B', index: (1 - y) * 3 + (1 - x) };
-      }
+      return localPos.y > 0
+        ? { face: 'U', index: iz * size + ix }
+        : { face: 'D', index: (last - iz) * size + ix };
     }
+    if (absX > absY && absX > absZ) {
+      return localPos.x > 0
+        ? { face: 'R', index: (last - iy) * size + (last - iz) }
+        : { face: 'L', index: (last - iy) * size + iz };
+    }
+    return localPos.z > 0
+      ? { face: 'F', index: (last - iy) * size + ix }
+      : { face: 'B', index: (last - iy) * size + (last - ix) };
+  }
+
+  /**
+   * Snap a cubie's local position to the nearest grid slot for this cube size.
+   * @param {THREE.Vector3} position
+   */
+  snapPosition(position) {
+    const last = this.size - 1;
+    const snapAxis = (val) => {
+      const idx = Math.max(0, Math.min(last, Math.round(val / this.spacing + this.halfOffset)));
+      return (idx - this.halfOffset) * this.spacing;
+    };
+    position.x = snapAxis(position.x);
+    position.y = snapAxis(position.y);
+    position.z = snapAxis(position.z);
+  }
+
+  /**
+   * Dispose shared geometries and materials.
+   */
+  dispose() {
+    this.geometries.forEach(geo => geo.dispose());
+    this.geometries = [];
+    this.coreMaterial?.dispose();
+    Object.values(this.stickerMaterials).forEach(mat => mat.dispose());
   }
 
   /**

@@ -16,7 +16,7 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 4 / 80
+- Completed tasks: 5 / 80
 - Completed days: 2 / 40
 - Current day: 3 (verify against Git and checklist)
 
@@ -66,7 +66,7 @@ Daily log (2026-12-13): Added size-aware logical state and outer-layer permutati
 
 #### Day 03
 
-- [ ] **03.1 — Implement 2×2 rendering**
+- [x] **03.1 — Implement 2×2 rendering**
   - Implementation: Generate cubies and stickers from size-aware geometry.
   - Acceptance: Four stickers per face and correct colors.
   - Commit: `Implement 2×2 rendering`

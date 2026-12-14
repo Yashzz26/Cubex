@@ -168,6 +168,7 @@ class SolverPage {
 
   _renderSize() {
     const isSolverSize = this.size === DEFAULT_CUBE_SIZE;
+    const is3DRenderedSize = this.size === 2 || isSolverSize;
     this.cubeCanvas.replaceChildren();
     this.cubeCanvas.setAttribute('aria-label', `${this.size}×${this.size} cube`);
     this.scrambleBtn.hidden = !isSolverSize;
@@ -178,8 +179,9 @@ class SolverPage {
     document.getElementById('move-count-indicator').textContent = '0 moves';
     document.getElementById('move-sequence-container').textContent = EMPTY_MOVE_LIST;
 
-    if (isSolverSize) {
+    if (is3DRenderedSize) {
       this.cubeController = new CubeController(this.cubeCanvas, {
+        size: this.size,
         autoRotate: false,
         enableZoom: true,
         enablePan: false,
@@ -426,7 +428,14 @@ class SolverPage {
     if (this.nextBtn) this.nextBtn.disabled = atEnd;
     if (this.restartBtn) this.restartBtn.disabled = moveCount === 0;
 
-    this._setStatus(this.size !== DEFAULT_CUBE_SIZE ? 'Solved preview' : atEnd ? 'Solved' : 'Solution ready');
+    const statusText = this.size === 2
+      ? 'Solved'
+      : this.size !== DEFAULT_CUBE_SIZE
+        ? 'Solved preview'
+        : atEnd
+          ? 'Solved'
+          : 'Solution ready';
+    this._setStatus(statusText);
 
     this.solution?.moves.forEach((_, index) => {
       const token = document.getElementById(`move-token-${index}`);
