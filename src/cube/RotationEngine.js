@@ -5,14 +5,14 @@ const easeInOutCubic = (t) => {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 };
 
-// Define moves: axis of rotation, coordinate check function, and base clockwise angle
+// Define moves: axis of rotation, layer sign (+1 outer or -1 outer), and base clockwise angle
 const MOVE_DEFS = {
-  'R': { axis: 'x', check: (pos) => pos.x > 0.5,  baseAngle: -Math.PI / 2 },
-  'L': { axis: 'x', check: (pos) => pos.x < -0.5, baseAngle: Math.PI / 2 },
-  'U': { axis: 'y', check: (pos) => pos.y > 0.5,  baseAngle: -Math.PI / 2 },
-  'D': { axis: 'y', check: (pos) => pos.y < -0.5, baseAngle: Math.PI / 2 },
-  'F': { axis: 'z', check: (pos) => pos.z > 0.5,  baseAngle: -Math.PI / 2 },
-  'B': { axis: 'z', check: (pos) => pos.z < -0.5, baseAngle: Math.PI / 2 }
+  'R': { axis: 'x', sign: 1,  baseAngle: -Math.PI / 2 },
+  'L': { axis: 'x', sign: -1, baseAngle: Math.PI / 2 },
+  'U': { axis: 'y', sign: 1,  baseAngle: -Math.PI / 2 },
+  'D': { axis: 'y', sign: -1, baseAngle: Math.PI / 2 },
+  'F': { axis: 'z', sign: 1,  baseAngle: -Math.PI / 2 },
+  'B': { axis: 'z', sign: -1, baseAngle: Math.PI / 2 }
 };
 
 class RotationEngine {
@@ -50,11 +50,18 @@ class RotationEngine {
       return;
     }
 
-    const { axis, check, baseAngle } = moveDef;
-    
+    const { axis, sign, baseAngle } = moveDef;
+    const spacing = this.cubeModel.spacing ?? 1.01;
+    const halfOffset = this.cubeModel.halfOffset ?? 1;
+    const threshold = (halfOffset - 0.5) * spacing;
+    const isInTargetLayer = (pos) => (sign > 0 ? pos[axis] > threshold : pos[axis] < -threshold);
+
     // Calculate exact target angle based on modifiers
     let targetAngle = baseAngle;
-    let duration = this.defaultDuration / speedMultiplier;
+    const prefersReducedMotion = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let duration = prefersReducedMotion ? 0 : this.defaultDuration / speedMultiplier;
 
     if (modifier.includes("'")) {
       targetAngle = -baseAngle;
@@ -65,7 +72,7 @@ class RotationEngine {
 
     // 1. Gather cubies in the target layer
     const modelGroup = this.cubeModel.getGroup();
-    const activeCubies = this.cubeModel.cubies.filter(cubie => check(cubie.position));
+    const activeCubies = this.cubeModel.cubies.filter(cubie => isInTargetLayer(cubie.position));
 
     if (activeCubies.length === 0) {
       console.warn(`No cubies found on the layer for move: ${move}`);
@@ -89,7 +96,7 @@ class RotationEngine {
     // 5. Register animation callback in the rendering scene
     const updateCallback = () => {
       const elapsed = performance.now() - startTime;
-      const progress = Math.min(elapsed / duration, 1);
+      const progress = duration <= 0 ? 1 : Math.min(elapsed / duration, 1);
       const easedProgress = easeInOutCubic(progress);
       
       const currentAngle = easedProgress * targetAngle;
@@ -113,17 +120,18 @@ class RotationEngine {
         tempGroup.updateMatrixWorld();
 
         // 6. Detach cubies and perform coordinate snapping
-        const spacing = this.cubeModel.spacing;
-        
         // Use a copied array because we mutate attachments inside loop
         const cubiesToDetach = [...tempGroup.children];
         cubiesToDetach.forEach(cubie => {
           modelGroup.attach(cubie);
 
-          // Position coordinate snapping
-          cubie.position.x = Math.round(cubie.position.x / spacing) * spacing;
-          cubie.position.y = Math.round(cubie.position.y / spacing) * spacing;
-          cubie.position.z = Math.round(cubie.position.z / spacing) * spacing;
+          if (typeof this.cubeModel.snapPosition === 'function') {
+            this.cubeModel.snapPosition(cubie.position);
+          } else {
+            cubie.position.x = Math.round(cubie.position.x / spacing) * spacing;
+            cubie.position.y = Math.round(cubie.position.y / spacing) * spacing;
+            cubie.position.z = Math.round(cubie.position.z / spacing) * spacing;
+          }
 
           // Rotation matrix snapping (prevents accumulated floating point errors)
           cubie.updateMatrixWorld();

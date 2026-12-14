@@ -10,6 +10,14 @@ import { COLORS, COLOR_HEX } from '../utils/constants.js';
 
 const DEFAULT_CUBE_SIZE = 3;
 const FACE_LABELS = { U: 'Up', L: 'Left', F: 'Front', R: 'Right', B: 'Back', D: 'Down' };
+const FACE_TURN_DEFS = [
+  { face: 'U', label: 'Up', color: COLOR_HEX.white },
+  { face: 'R', label: 'Right', color: COLOR_HEX.red },
+  { face: 'F', label: 'Front', color: COLOR_HEX.green },
+  { face: 'D', label: 'Down', color: COLOR_HEX.yellow },
+  { face: 'L', label: 'Left', color: COLOR_HEX.orange },
+  { face: 'B', label: 'Back', color: COLOR_HEX.blue }
+];
 const EMPTY_MOVE_LIST = 'Scramble the cube to see the moves';
 
 class SolverPage {
@@ -35,6 +43,19 @@ class SolverPage {
       </label>
     `).join('');
 
+    const faceTurns = FACE_TURN_DEFS.map(({ face, label, color }) => `
+      <div class="solver-turn-pair" role="group" aria-label="${label} face turns">
+        <button type="button" class="solver-turn-btn" data-move="${face}" aria-label="Turn ${label} face clockwise (${face})">
+          <span class="solver-turn-dot" style="--face-color: ${color}" aria-hidden="true"></span>
+          <span>${face}</span>
+        </button>
+        <button type="button" class="solver-turn-btn" data-move="${face}'" aria-label="Turn ${label} face counterclockwise (${face}')">
+          <span class="solver-turn-dot" style="--face-color: ${color}" aria-hidden="true"></span>
+          <span>${face}'</span>
+        </button>
+      </div>
+    `).join('');
+
     return `
       <div class="solver-workspace">
         <header class="solver-setup">
@@ -51,6 +72,11 @@ class SolverPage {
           <div class="solver-status">
             <p id="cube-status-text" role="status">Solved</p>
             <button id="test-scramble-btn" type="button">Scramble</button>
+            <button id="reset-cube-btn" type="button" hidden disabled>Reset</button>
+          </div>
+          <div id="solver-face-turns" class="solver-face-turns" hidden>
+            <h3>Face turns</h3>
+            <div class="solver-turn-grid">${faceTurns}</div>
           </div>
           <div id="solver-playback">
             <div class="solver-playback-options">
@@ -96,6 +122,8 @@ class SolverPage {
 
     // Bind DOM controls
     this.scrambleBtn = document.getElementById('test-scramble-btn');
+    this.resetCubeBtn = document.getElementById('reset-cube-btn');
+    this.faceTurnsPanel = document.getElementById('solver-face-turns');
     this.playPauseBtn = document.getElementById('play-pause-btn');
     this.prevBtn = document.getElementById('prev-btn');
     this.nextBtn = document.getElementById('next-btn');
@@ -106,6 +134,17 @@ class SolverPage {
     // Event Bindings
     if (this.scrambleBtn) {
       this.scrambleBtn.addEventListener('click', () => this._applyTestScramble());
+    }
+
+    if (this.resetCubeBtn) {
+      this.resetCubeBtn.addEventListener('click', () => this._resetFreeCube());
+    }
+
+    if (this.faceTurnsPanel) {
+      this.faceTurnsPanel.addEventListener('click', (event) => {
+        const button = event.target.closest('button[data-move]');
+        if (button) this._applyFaceTurn(button.dataset.move);
+      });
     }
 
     if (this.playPauseBtn) {
@@ -168,11 +207,14 @@ class SolverPage {
 
   _renderSize() {
     const isSolverSize = this.size === DEFAULT_CUBE_SIZE;
-    const is3DRenderedSize = this.size === 2 || isSolverSize;
+    const is2x2 = this.size === 2;
+    const is3DRenderedSize = is2x2 || isSolverSize;
     this.cubeCanvas.replaceChildren();
     this.cubeCanvas.setAttribute('aria-label', `${this.size}×${this.size} cube`);
     this.scrambleBtn.hidden = !isSolverSize;
     this.scrambleBtn.disabled = !isSolverSize;
+    if (this.resetCubeBtn) this.resetCubeBtn.hidden = !is2x2;
+    if (this.faceTurnsPanel) this.faceTurnsPanel.hidden = !is2x2;
     document.getElementById('solver-playback').hidden = !isSolverSize;
     const moves = document.querySelector('.solver-moves');
     moves.hidden = !isSolverSize;
@@ -209,6 +251,25 @@ class SolverPage {
         <figcaption>3D playback is available for 3×3</figcaption>
       </figure>
     `;
+  }
+
+  _applyFaceTurn(move) {
+    const controller = this.cubeController;
+    if (!controller || this.size !== 2 || !move) return;
+
+    controller.applyMoves(move, () => {
+      if (this.cubeController !== controller) return;
+      this._updateUI();
+    });
+    this._updateUI();
+  }
+
+  _resetFreeCube() {
+    const controller = this.cubeController;
+    if (!controller || controller.isBusy() || this.size !== 2) return;
+
+    controller.loadState(new CubeState(null, 2));
+    this._updateUI();
   }
 
   _setStatus(status) {
@@ -428,8 +489,18 @@ class SolverPage {
     if (this.nextBtn) this.nextBtn.disabled = atEnd;
     if (this.restartBtn) this.restartBtn.disabled = moveCount === 0;
 
+    const is2x2Busy = this.size === 2 && (this.cubeController?.isBusy() ?? false);
+    const is2x2Solved = this.size === 2 && (this.cubeController?.getState().isSolved() ?? true);
+    if (this.resetCubeBtn) {
+      this.resetCubeBtn.disabled = this.size !== 2 || is2x2Busy || is2x2Solved;
+    }
+
     const statusText = this.size === 2
-      ? 'Solved'
+      ? is2x2Busy
+        ? 'Turning…'
+        : is2x2Solved
+          ? 'Solved'
+          : 'Modified'
       : this.size !== DEFAULT_CUBE_SIZE
         ? 'Solved preview'
         : atEnd

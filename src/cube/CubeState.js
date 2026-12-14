@@ -140,7 +140,7 @@ class CubeState {
    * @returns {CubeState} A new cloned CubeState instance.
    */
   clone() {
-    return new CubeState(this.faces);
+    return new CubeState(this.faces, this.size);
   }
 
   /**

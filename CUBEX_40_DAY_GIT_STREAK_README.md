@@ -16,9 +16,9 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 5 / 80
-- Completed days: 2 / 40
-- Current day: 3 (verify against Git and checklist)
+- Completed tasks: 6 / 80
+- Completed days: 3 / 40
+- Current day: 4 (verify against Git and checklist)
 
 | Phase | Days | Tasks | Status |
 |---|---|---:|---|
@@ -71,12 +71,12 @@ Daily log (2026-12-13): Added size-aware logical state and outer-layer permutati
   - Acceptance: Four stickers per face and correct colors.
   - Commit: `Implement 2×2 rendering`
 
-- [ ] **03.2 — Add 2×2 movements**
+- [x] **03.2 — Add 2×2 movements**
   - Implementation: Implement face turns and inverse moves.
   - Acceptance: Four quarter turns restore state.
   - Commit: `Add 2×2 movements`
 
-Daily log: Pending — record date, commit hashes, tests, blockers and next step.
+Daily log (2026-12-14): Implemented size-aware 3D cubie and sticker generation in CubeModel (commit `12c8a89`) and mounted the live 2×2 3D cube in SolverPage with 8 cubies and 4 stickers per face. Updated RotationEngine and math utilities for size-aware layer selection, grid snapping, reduced-motion handling, face turns, and inverse moves, and added tactile 2×2 face-turn and reset controls in SolverPage following the Unslop pass. Verified all 17 Node tests (including 2×2 rendering, 3D turn alignment, inverse moves, four-quarter-turn restoration, and 3×3 parity), `npm run build`, and headless Chrome at 390, 768, and 1440 px with zero console errors or overflow. Next: Day 04.
 
 #### Day 04
 

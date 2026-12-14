@@ -39,3 +39,17 @@ export const getInverseMove = (move) => {
     return `${face}'`;
   }
 };
+
+/**
+ * Calculates the inverse of a space-separated or array move sequence.
+ * @param {string|string[]} moveInput
+ * @returns {string[]}
+ */
+export const getInverseSequence = (moveInput) => {
+  const moves = Array.isArray(moveInput)
+    ? moveInput
+    : typeof moveInput === 'string'
+      ? moveInput.trim().split(/\s+/).filter(Boolean)
+      : [];
+  return moves.slice().reverse().map(getInverseMove).filter(Boolean);
+};
