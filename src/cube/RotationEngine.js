@@ -1,24 +1,15 @@
 import * as THREE from 'three';
+import { parseMove } from './MoveNotation.js';
 
 // Easing function for smooth premium animation feel
 const easeInOutCubic = (t) => {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 };
 
-// Define moves: axis of rotation, layer sign (+1 outer or -1 outer), and base clockwise angle
-const MOVE_DEFS = {
-  'R': { axis: 'x', sign: 1,  baseAngle: -Math.PI / 2 },
-  'L': { axis: 'x', sign: -1, baseAngle: Math.PI / 2 },
-  'U': { axis: 'y', sign: 1,  baseAngle: -Math.PI / 2 },
-  'D': { axis: 'y', sign: -1, baseAngle: Math.PI / 2 },
-  'F': { axis: 'z', sign: 1,  baseAngle: -Math.PI / 2 },
-  'B': { axis: 'z', sign: -1, baseAngle: Math.PI / 2 }
-};
-
 class RotationEngine {
   /**
    * Initializes the rotation engine for a specific cube model.
-   * @param {CubeModel} cubeModel - The model containing the 27 cubies.
+   * @param {CubeModel} cubeModel - The model containing the cubies.
    * @param {CubeScene} cubeScene - The active Three.js rendering scene.
    */
   constructor(cubeModel, cubeScene) {
@@ -29,8 +20,8 @@ class RotationEngine {
   }
 
   /**
-   * Performs an animated rotation on a specific layer.
-   * @param {string} move - Standard notation move (e.g. "R", "U'", "F2").
+   * Performs an animated rotation on one or more layers described by canonical move notation.
+   * @param {string|Object} move - Standard, wide, inner-layer, or slice move notation.
    * @param {Function} onComplete - Callback executed when the animation finishes.
    * @param {number} speedMultiplier - Speed scaling factor.
    */
@@ -38,41 +29,36 @@ class RotationEngine {
     if (this.isAnimating) return;
     this.isAnimating = true;
 
-    // Parse the move notation
-    const baseMove = move[0];
-    const modifier = move.slice(1);
-
-    const moveDef = MOVE_DEFS[baseMove];
-    if (!moveDef) {
-      console.error(`Invalid move notation received: ${move}`);
+    const size = this.cubeModel.size ?? 3;
+    let parsedMove;
+    try {
+      parsedMove = parseMove(move, size);
+    } catch (error) {
+      console.error(`Invalid move notation received (${move}):`, error.message);
       this.isAnimating = false;
       if (onComplete) onComplete();
       return;
     }
 
-    const { axis, sign, baseAngle } = moveDef;
+    const { axis, layerIndices, signedQuarterTurns } = parsedMove;
     const spacing = this.cubeModel.spacing ?? 1.01;
-    const halfOffset = this.cubeModel.halfOffset ?? 1;
-    const threshold = (halfOffset - 0.5) * spacing;
-    const isInTargetLayer = (pos) => (sign > 0 ? pos[axis] > threshold : pos[axis] < -threshold);
+    const halfOffset = this.cubeModel.halfOffset ?? (size - 1) / 2;
+    const last = size - 1;
+    const targetLayers = new Set(layerIndices);
+    const getGridIndex = (pos) => Math.max(0, Math.min(last, Math.round(pos[axis] / spacing + halfOffset)));
 
-    // Calculate exact target angle based on modifiers
-    let targetAngle = baseAngle;
+    const targetAngle = signedQuarterTurns * (Math.PI / 2);
     const prefersReducedMotion = typeof window !== 'undefined'
       && typeof window.matchMedia === 'function'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let duration = prefersReducedMotion ? 0 : this.defaultDuration / speedMultiplier;
-
-    if (modifier.includes("'")) {
-      targetAngle = -baseAngle;
-    } else if (modifier.includes('2')) {
-      targetAngle = baseAngle * 2;
+    if (Math.abs(signedQuarterTurns) === 2) {
       duration = duration * 1.4; // Double turns take slightly longer but not double
     }
 
-    // 1. Gather cubies in the target layer
+    // 1. Gather all cubies belonging to the canonical layer indices
     const modelGroup = this.cubeModel.getGroup();
-    const activeCubies = this.cubeModel.cubies.filter(cubie => isInTargetLayer(cubie.position));
+    const activeCubies = this.cubeModel.cubies.filter(cubie => targetLayers.has(getGridIndex(cubie.position)));
 
     if (activeCubies.length === 0) {
       console.warn(`No cubies found on the layer for move: ${move}`);

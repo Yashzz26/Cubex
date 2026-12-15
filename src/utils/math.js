@@ -1,3 +1,5 @@
+import { invertMoveToken } from '../cube/MoveNotation.js';
+
 /**
  * Math utilities for rotation snapping and matrix calculations.
  */
@@ -22,34 +24,26 @@ export const normalizeAngle = (angle) => {
 };
 
 /**
- * Calculates the inverse of a standard Singmaster move notation.
- * @param {string} move - Move token (e.g. "R", "U'", "F2").
+ * Calculates the inverse of a standard, wide, inner-layer, or slice move notation.
+ * @param {string|Object} move - Move token (e.g. "R", "U'", "F2", "Rw", "2R'", "M").
+ * @param {number|null} [size=null] - Optional cube size for strict validation.
  * @returns {string} The inverse move token.
  */
-export const getInverseMove = (move) => {
-  if (!move) return '';
-  const face = move[0];
-  const modifier = move.slice(1);
-
-  if (modifier === "'") {
-    return face;
-  } else if (modifier === '2') {
-    return move; // 180 degrees inverse is itself
-  } else {
-    return `${face}'`;
-  }
+export const getInverseMove = (move, size = null) => {
+  return invertMoveToken(move, size);
 };
 
 /**
  * Calculates the inverse of a space-separated or array move sequence.
- * @param {string|string[]} moveInput
+ * @param {string|string[]|Object[]} moveInput
+ * @param {number|null} [size=null] - Optional cube size for strict validation.
  * @returns {string[]}
  */
-export const getInverseSequence = (moveInput) => {
+export const getInverseSequence = (moveInput, size = null) => {
   const moves = Array.isArray(moveInput)
     ? moveInput
     : typeof moveInput === 'string'
       ? moveInput.trim().split(/\s+/).filter(Boolean)
       : [];
-  return moves.slice().reverse().map(getInverseMove).filter(Boolean);
+  return moves.slice().reverse().map(move => getInverseMove(move, size)).filter(Boolean);
 };

@@ -16,9 +16,9 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 7 / 80
-- Completed days: 3 / 40
-- Current day: 4 (verify against Git and checklist)
+- Completed tasks: 8 / 80
+- Completed days: 4 / 40
+- Current day: 5 (verify against Git and checklist)
 
 | Phase | Days | Tasks | Status |
 |---|---|---:|---|
@@ -85,12 +85,12 @@ Daily log (2026-12-14): Implemented size-aware 3D cubie and sticker generation i
   - Acceptance: All faces render without overlap.
   - Commit: `Implement 4×4 rendering`
 
-- [ ] **04.2 — Add wide and inner-layer moves**
+- [x] **04.2 — Add wide and inner-layer moves**
   - Implementation: Parse and execute supported wide and slice turns.
   - Acceptance: Inverse sequences restore state.
   - Commit: `Add wide and inner-layer moves`
 
-Daily log: Pending — record date, commit hashes, tests, blockers and next step.
+Daily log (2026-12-15): Implemented 4×4 3D rendering in CubeModel/CubeScene/CubeController/SolverPage (commit `f556cf9`, 56 shell cubies, 96 outward stickers, size-derived framing and gaps, inline SVG playback icons, WebGL/DOM disposal, 5×5 preview preserved) and added canonical wide, inner-layer, and odd-slice move notation, atomic multi-layer CubeState permutation, RotationEngine multi-layer animation, MoveTranslator updates, and size-aware turn-layer/keyboard controls. Verified 26 Node tests (4×4 geometry/normals, 3D coordinate oracle across sizes 2–5, inverse/4-turn/commutation identities, rapid queueing, 3×3 cubejs parity), `npm run build`, and headless Chrome at 390, 768, and 1440 px (zero overflow, 0 console errors, 21 repeated 2→4→3→5 switches, keyboard/rapid turns). Limitations: real physical touch device not tested (emulated in headless Chrome only); 4×4/5×5 auto-solver remains scheduled for Day 15. Next: Day 05.
 
 #### Day 05
 

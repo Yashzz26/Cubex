@@ -1,13 +1,17 @@
-import { DEFAULT_SOLVED_STATE } from '../utils/constants.js';
+import { DEFAULT_SOLVED_STATE, SUPPORTED_CUBE_SIZES } from '../utils/constants.js';
+import { parseMove, parseMoveSequence } from './MoveNotation.js';
 
-export const SUPPORTED_CUBE_SIZES = Object.freeze([2, 3, 4, 5]);
+export { SUPPORTED_CUBE_SIZES };
 
 const FACE_ORDER = ['U', 'R', 'F', 'D', 'L', 'B'];
+const AXIS_POSITIVE_FACE = { x: 'R', y: 'U', z: 'F' };
+const AXIS_NEGATIVE_FACE = { x: 'L', y: 'D', z: 'B' };
+
 const EDGE_INDEX = {
-  top: offset => offset,
-  bottom: (offset, size, last) => last * size + offset,
-  left: (offset, size) => offset * size,
-  right: (offset, size, last) => offset * size + last
+  top: (offset, size, _last, depth = 0) => depth * size + offset,
+  bottom: (offset, size, last, depth = 0) => (last - depth) * size + offset,
+  left: (offset, size, _last, depth = 0) => offset * size + depth,
+  right: (offset, size, last, depth = 0) => offset * size + (last - depth)
 };
 
 // Each strip supplies the next one in the cycle. The third entry reverses its index order.
@@ -59,41 +63,26 @@ class CubeState {
   }
 
   /**
-   * Apply a single move (e.g. "R", "U'", "F2") to the logical state.
-   * @param {string} move - Single move notation.
+   * Apply a single move (e.g. "R", "U'", "F2", "Rw", "2R'", "M") to the logical state.
+   * @param {string|Object} move - Single move notation or canonical move object.
    */
   applyMove(move) {
-    if (!move || move.length === 0) return;
-    
-    const base = move[0];
-    if (!CLOCKWISE_STRIPS[base]) return;
-    const modifier = move.slice(1);
-    
-    let turns = 1;
-    if (modifier.includes("'")) {
-      turns = 3; // 3 clockwise turns is equivalent to 1 counter-clockwise turn
-    } else if (modifier.includes('2')) {
-      turns = 2;
-    }
-
-    for (let i = 0; i < turns; i++) {
-      this._executeClockwiseMove(base);
-    }
+    if (move === null || move === undefined || move === '') return;
+    const canonicalMove = parseMove(move, this.size);
+    this._executeCanonicalMove(canonicalMove);
   }
 
   /**
-   * Apply a sequence of space-separated moves (e.g. "R U R' U'").
-   * @param {string|string[]} moveInput - Space-separated moves or array of moves.
+   * Apply a sequence of space-separated moves or canonical move objects atomically.
+   * @param {string|Array} moveInput - Space-separated moves or array of moves.
    */
   applyMoves(moveInput) {
-    let moves = [];
-    if (Array.isArray(moveInput)) {
-      moves = moveInput;
-    } else if (typeof moveInput === 'string') {
-      moves = moveInput.trim().split(/\s+/).filter(m => m.length > 0);
-    }
+    const canonicalMoves = parseMoveSequence(moveInput, this.size);
+    if (canonicalMoves.length === 0) return;
 
-    moves.forEach(m => this.applyMove(m));
+    const staged = this.clone();
+    canonicalMoves.forEach(move => staged._executeCanonicalMove(move));
+    this.faces = staged.faces;
   }
 
   /**
@@ -144,24 +133,68 @@ class CubeState {
   }
 
   /**
-   * Rotate one face and cycle its four adjacent strips clockwise.
-   * Strip order uses the same outside-facing orientation as cubejs.
+   * Atomically execute a canonical multi-layer or single-layer move.
+   * @private
    */
-  _executeClockwiseMove(face) {
+  _executeCanonicalMove(canonicalMove) {
+    const { axis, layerIndices, signedQuarterTurns } = canonicalMove;
+    const positiveTurns = (((-signedQuarterTurns) % 4) + 4) % 4;
+    if (positiveTurns === 0) return;
+
+    const nextFaces = {};
+    for (const face of FACE_ORDER) {
+      nextFaces[face] = [...this.faces[face]];
+    }
+
+    for (const layerIndex of layerIndices) {
+      for (let turn = 0; turn < positiveTurns; turn++) {
+        this._rotateLayerPositiveQuarter(nextFaces, axis, layerIndex);
+      }
+    }
+
+    this.faces = nextFaces;
+  }
+
+  /**
+   * Rotate one face sticker grid clockwise in place.
+   * @private
+   */
+  _rotateFaceGridClockwise(stickers) {
     const size = this.size;
     const last = size - 1;
-    const stickers = this.faces[face];
     const previous = [...stickers];
     for (let row = 0; row < size; row++) {
       for (let col = 0; col < size; col++) {
         stickers[col * size + last - row] = previous[row * size + col];
       }
     }
+  }
 
-    const strips = CLOCKWISE_STRIPS[face].map(([side, edge, reversed]) => ({
-      stickers: this.faces[side],
+  /**
+   * Rotate one slice layer by one positive-face (R/U/F) clockwise quarter turn.
+   * @private
+   */
+  _rotateLayerPositiveQuarter(faces, axis, layerIndex) {
+    const size = this.size;
+    const last = size - 1;
+    const positiveFace = AXIS_POSITIVE_FACE[axis];
+    const negativeFace = AXIS_NEGATIVE_FACE[axis];
+    const depth = last - layerIndex;
+
+    if (layerIndex === last) {
+      this._rotateFaceGridClockwise(faces[positiveFace]);
+    }
+    if (layerIndex === 0) {
+      // One positive-face clockwise turn on the opposite face is one counter-clockwise turn on that face.
+      for (let i = 0; i < 3; i++) {
+        this._rotateFaceGridClockwise(faces[negativeFace]);
+      }
+    }
+
+    const strips = CLOCKWISE_STRIPS[positiveFace].map(([side, edge, reversed]) => ({
+      stickers: faces[side],
       indices: Array.from({ length: size }, (_, offset) =>
-        EDGE_INDEX[edge](reversed ? last - offset : offset, size, last))
+        EDGE_INDEX[edge](reversed ? last - offset : offset, size, last, depth))
     }));
     const values = strips.map(strip => strip.indices.map(index => strip.stickers[index]));
     strips.forEach((strip, index) => {

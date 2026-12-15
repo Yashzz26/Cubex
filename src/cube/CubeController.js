@@ -3,6 +3,7 @@ import CubeModel from './CubeModel.js';
 import RotationEngine from './RotationEngine.js';
 import AnimationQueue from './AnimationQueue.js';
 import CubeState from './CubeState.js';
+import { parseMoveSequence } from './MoveNotation.js';
 
 class CubeController {
   /**
@@ -73,17 +74,12 @@ class CubeController {
    * @param {Function} [onComplete] - Called after the queue drains and stickers are synchronized.
    */
   applyMoves(moveInput, onComplete) {
-    let moves = [];
-    if (Array.isArray(moveInput)) {
-      moves = moveInput;
-    } else if (typeof moveInput === 'string') {
-      moves = moveInput.trim().split(/\s+/).filter(m => m.length > 0);
-    }
-    
-    if (moves.length === 0) return;
+    const canonicalMoves = parseMoveSequence(moveInput, this.size);
+    if (canonicalMoves.length === 0) return;
+    const moves = canonicalMoves.map(move => move.token);
 
     // Apply moves to logical representation immediately
-    this.cubeState.applyMoves(moves);
+    this.cubeState.applyMoves(canonicalMoves);
 
     if (onComplete) this.moveCompletionCallbacks.push(onComplete);
     this.animationQueue.add(moves);

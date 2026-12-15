@@ -40,13 +40,15 @@
   line-height: 1.25;
 }
 
-.solver-size-fieldset {
+.solver-size-fieldset,
+.solver-layer-fieldset {
   min-width: 0;
   padding: 0;
   border: 0;
 }
 
 .solver-size-fieldset legend,
+.solver-layer-fieldset legend,
 .solver-workspace h3 {
   margin: 0 0 8px;
   font-size: 0.875rem;
@@ -105,6 +107,7 @@
 
 .solver-workspace :is(button, select, input):focus-visible,
 .solver-size input:focus-visible + .solver-size-label,
+.solver-layer-option input:focus-visible + .solver-layer-label,
 .solver-edu-toggle:has(input:focus-visible) {
   outline: 2px solid var(--solver-focus);
   outline-offset: 2px;
@@ -217,6 +220,101 @@
   background: var(--solver-surface);
   color: #727781;
   cursor: default;
+}
+
+.solver-status-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.solver-last-move {
+  padding: 2px 8px;
+  border: 1px solid var(--solver-border);
+  border-radius: 6px;
+  background: var(--solver-surface);
+  color: var(--solver-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.solver-layer-fieldset {
+  margin-bottom: 12px;
+}
+
+.solver-layer-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.solver-layer-option {
+  position: relative;
+  min-width: 0;
+}
+
+.solver-layer-option input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+.solver-layer-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--solver-border);
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.solver-layer-label:hover {
+  background: var(--solver-surface);
+}
+
+.solver-layer-option input:checked + .solver-layer-label {
+  border-color: var(--solver-ink);
+  background: var(--solver-surface);
+  font-weight: 600;
+}
+
+.solver-shortcut-hint {
+  margin: 12px 0 0;
+  color: var(--solver-muted);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.solver-shortcut-group {
+  white-space: nowrap;
+}
+
+.solver-shortcut-hint kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--solver-border);
+  border-radius: 4px;
+  background: var(--solver-surface);
+  color: var(--solver-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+@media (min-width: 576px) and (max-width: 999px) {
+  .solver-layer-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-width: 440px;
+  }
 }
 
 .solver-playback-options,

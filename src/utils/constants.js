@@ -2,6 +2,9 @@
  * Cubix Application Constants
  */
 
+// Supported cube dimensions
+export const SUPPORTED_CUBE_SIZES = Object.freeze([2, 3, 4, 5]);
+
 // Cube Faces
 export const FACES = {
   UP: 'U',

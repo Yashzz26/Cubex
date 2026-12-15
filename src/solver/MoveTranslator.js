@@ -1,34 +1,62 @@
+import { tryParseMove } from '../cube/MoveNotation.js';
+
+const FACES_MAP = {
+  U: 'top (Up)',
+  D: 'bottom (Down)',
+  L: 'left (Left)',
+  R: 'right (Right)',
+  F: 'front (Front)',
+  B: 'back (Back)'
+};
+
+const SLICE_MAP = {
+  M: 'middle vertical (M)',
+  E: 'equatorial horizontal (E)',
+  S: 'standing front-back (S)'
+};
+
 class MoveTranslator {
   /**
-   * Translates a standard Singmaster notation move into a user-friendly instruction.
-   * @param {string} move - Move token (e.g. "R", "U'", "F2").
+   * Translates standard, wide, inner-layer, and slice move notation into user-friendly instructions.
+   * @param {string|Object} move - Move token (e.g. "R", "U'", "F2", "Rw", "2R'", "M").
+   * @param {number|null} [size=null] - Optional cube size context.
    * @returns {string} Human-readable instruction.
    */
-  static translate(move) {
-    if (!move || move.length === 0) return '';
-    
-    const face = move[0];
-    const modifier = move.slice(1);
+  static translate(move, size = null) {
+    if (!move) return '';
+    const token = typeof move === 'object' && typeof move.token === 'string' ? move.token : String(move).trim();
+    if (!token) return '';
 
-    const facesMap = {
-      U: 'top (Up)',
-      D: 'bottom (Down)',
-      L: 'left (Left)',
-      R: 'right (Right)',
-      F: 'front (Front)',
-      B: 'back (Back)'
-    };
+    const candidateSizes = size ? [size] : [5, 4, 3, 2];
+    let parsed = null;
+    for (const candidate of candidateSizes) {
+      const attempt = tryParseMove(token, candidate);
+      if (attempt.valid) {
+        parsed = attempt.move;
+        break;
+      }
+    }
 
-    const faceName = facesMap[face];
-    if (!faceName) return move;
+    if (!parsed) return token;
 
     let direction = 'clockwise';
-    if (modifier.includes("'")) {
+    if (parsed.modifier === "'") {
       direction = 'counterclockwise';
-    } else if (modifier.includes('2')) {
+    } else if (parsed.modifier === '2') {
       direction = '180 degrees';
     }
 
+    if (parsed.kind === 'slice') {
+      return `Rotate the ${SLICE_MAP[parsed.face]} slice ${direction}`;
+    }
+
+    const faceName = FACES_MAP[parsed.face];
+    if (parsed.kind === 'wide') {
+      return `Rotate the outer ${parsed.width} ${faceName} layers ${direction}`;
+    }
+    if (parsed.kind === 'inner') {
+      return `Rotate inner ${faceName} layer ${parsed.depth} ${direction}`;
+    }
     return `Rotate the ${faceName} face ${direction}`;
   }
 }

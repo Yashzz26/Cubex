@@ -1,6 +1,7 @@
 import CubeController from '../cube/CubeController.js';
 import solutionManager from '../solver/SolutionManager.js';
 import CubeState, { SUPPORTED_CUBE_SIZES } from '../cube/CubeState.js';
+import { getSupportedTurnModes, parseMove } from '../cube/MoveNotation.js';
 import MoveTranslator from '../solver/MoveTranslator.js';
 import { getInverseMove } from '../utils/math.js';
 import ManualNetState from '../manual/ManualNetState.js';
@@ -39,6 +40,8 @@ class SolverPage {
     this.currentIndex = 0;
     this.isPlaying = false;
     this.eduMode = true;
+    this.turnLayerMode = 'outer';
+    this.lastMove = '';
   }
 
   render() {
@@ -49,19 +52,6 @@ class SolverPage {
           ${size}×${size}<span class="solver-size-check" aria-hidden="true">✓</span>
         </span>
       </label>
-    `).join('');
-
-    const faceTurns = FACE_TURN_DEFS.map(({ face, label, color }) => `
-      <div class="solver-turn-pair" role="group" aria-label="${label} face turns">
-        <button type="button" class="solver-turn-btn" data-move="${face}" aria-label="Turn ${label} face clockwise (${face})">
-          <span class="solver-turn-dot" style="--face-color: ${color}" aria-hidden="true"></span>
-          <span>${face}</span>
-        </button>
-        <button type="button" class="solver-turn-btn" data-move="${face}'" aria-label="Turn ${label} face counterclockwise (${face}')">
-          <span class="solver-turn-dot" style="--face-color: ${color}" aria-hidden="true"></span>
-          <span>${face}'</span>
-        </button>
-      </div>
     `).join('');
 
     return `
@@ -78,13 +68,21 @@ class SolverPage {
 
         <section class="solver-controls" aria-label="Cube controls">
           <div class="solver-status">
-            <p id="cube-status-text" role="status">Solved</p>
+            <div class="solver-status-meta">
+              <p id="cube-status-text" role="status">Solved</p>
+              <span id="cube-last-move" class="solver-last-move" hidden></span>
+            </div>
             <button id="test-scramble-btn" type="button">Scramble</button>
             <button id="reset-cube-btn" type="button" hidden disabled>Reset</button>
           </div>
           <div id="solver-face-turns" class="solver-face-turns" hidden>
+            <fieldset id="solver-layer-fieldset" class="solver-layer-fieldset" hidden>
+              <legend>Turn layer</legend>
+              <div id="solver-layer-options" class="solver-layer-options"></div>
+            </fieldset>
             <h3>Face turns</h3>
-            <div class="solver-turn-grid">${faceTurns}</div>
+            <div id="solver-turn-grid" class="solver-turn-grid"></div>
+            <p id="solver-shortcut-hint" class="solver-shortcut-hint"></p>
           </div>
           <div id="solver-playback">
             <div class="solver-playback-options">
@@ -136,6 +134,11 @@ class SolverPage {
     this.scrambleBtn = document.getElementById('test-scramble-btn');
     this.resetCubeBtn = document.getElementById('reset-cube-btn');
     this.faceTurnsPanel = document.getElementById('solver-face-turns');
+    this.layerFieldset = document.getElementById('solver-layer-fieldset');
+    this.layerOptions = document.getElementById('solver-layer-options');
+    this.turnGrid = document.getElementById('solver-turn-grid');
+    this.shortcutHint = document.getElementById('solver-shortcut-hint');
+    this.lastMoveBadge = document.getElementById('cube-last-move');
     this.playPauseBtn = document.getElementById('play-pause-btn');
     this.prevBtn = document.getElementById('prev-btn');
     this.nextBtn = document.getElementById('next-btn');
@@ -152,12 +155,21 @@ class SolverPage {
       this.resetCubeBtn.addEventListener('click', () => this._resetFreeCube(), { signal });
     }
 
+    if (this.layerOptions) {
+      this.layerOptions.addEventListener('change', (event) => {
+        const input = event.target.closest('input[name="turn-layer-mode"]');
+        if (input) this._setTurnLayerMode(input.value);
+      }, { signal });
+    }
+
     if (this.faceTurnsPanel) {
       this.faceTurnsPanel.addEventListener('click', (event) => {
         const button = event.target.closest('button[data-move]');
         if (button) this._applyFaceTurn(button.dataset.move);
       }, { signal });
     }
+
+    document.addEventListener('keydown', (event) => this._handleKeyDown(event), { signal });
 
     if (this.playPauseBtn) {
       this.playPauseBtn.addEventListener('click', () => this._togglePlayPause(), { signal });
@@ -214,6 +226,8 @@ class SolverPage {
     this.solution = null;
     this.currentIndex = 0;
     this.isPlaying = false;
+    this.turnLayerMode = 'outer';
+    this.lastMove = '';
     this._renderSize();
   }
 
@@ -226,7 +240,12 @@ class SolverPage {
     this.scrambleBtn.hidden = !isSolverSize;
     this.scrambleBtn.disabled = !isSolverSize;
     if (this.resetCubeBtn) this.resetCubeBtn.hidden = !isInteractiveTurnSize;
-    if (this.faceTurnsPanel) this.faceTurnsPanel.hidden = !isInteractiveTurnSize;
+    if (this.faceTurnsPanel) {
+      this.faceTurnsPanel.hidden = !isInteractiveTurnSize;
+      if (isInteractiveTurnSize) {
+        this._renderTurnControls();
+      }
+    }
     document.getElementById('solver-playback').hidden = !isSolverSize;
     const moves = document.querySelector('.solver-moves');
     moves.hidden = !isSolverSize;
@@ -245,6 +264,106 @@ class SolverPage {
       this._renderStickerPreview(new CubeState(null, this.size));
     }
     this._updateUI();
+  }
+
+  _setTurnLayerMode(modeId) {
+    const modes = getSupportedTurnModes(this.size);
+    const target = modes.find(mode => mode.id === modeId);
+    if (!target) return;
+    this.turnLayerMode = target.id;
+    this._renderTurnControls();
+  }
+
+  _renderTurnControls() {
+    if (!this.turnGrid) return;
+
+    const modes = getSupportedTurnModes(this.size);
+    const activeMode = modes.find(mode => mode.id === this.turnLayerMode) ?? modes[0];
+    this.turnLayerMode = activeMode.id;
+
+    if (this.layerFieldset && this.layerOptions) {
+      const showLayerModes = modes.length > 1;
+      this.layerFieldset.hidden = !showLayerModes;
+      this.layerOptions.innerHTML = showLayerModes
+        ? modes.map(mode => `
+            <label class="solver-layer-option">
+              <input type="radio" name="turn-layer-mode" value="${mode.id}" ${mode.id === activeMode.id ? 'checked' : ''}>
+              <span class="solver-layer-label">${mode.label}</span>
+            </label>
+          `).join('')
+        : '';
+    }
+
+    this.turnGrid.innerHTML = FACE_TURN_DEFS.map(({ face, label, color }) => {
+      const cwMove = activeMode.buildMove(face, false);
+      const ccwMove = activeMode.buildMove(face, true);
+      return `
+        <div class="solver-turn-pair" role="group" aria-label="${label} ${activeMode.label} turns">
+          <button type="button" class="solver-turn-btn" data-move="${cwMove}" aria-label="${MoveTranslator.translate(cwMove, this.size)} (${cwMove})">
+            <span class="solver-turn-dot" style="--face-color: ${color}" aria-hidden="true"></span>
+            <span>${cwMove}</span>
+          </button>
+          <button type="button" class="solver-turn-btn" data-move="${ccwMove}" aria-label="${MoveTranslator.translate(ccwMove, this.size)} (${ccwMove})">
+            <span class="solver-turn-dot" style="--face-color: ${color}" aria-hidden="true"></span>
+            <span>${ccwMove}</span>
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    if (this.shortcutHint) {
+      const layerKeys = modes.length > 1
+        ? ` · <span class="solver-shortcut-group"><kbd>1</kbd>–<kbd>${modes.length}</kbd> layer</span> · <span class="solver-shortcut-group"><kbd>W</kbd> wide</span>`
+        : '';
+      this.shortcutHint.innerHTML = `<span class="solver-shortcut-group">Keys: <kbd>U</kbd> <kbd>R</kbd> <kbd>F</kbd> <kbd>D</kbd> <kbd>L</kbd> <kbd>B</kbd></span> · <span class="solver-shortcut-group"><kbd>Shift</kbd> prime</span>${layerKeys}`;
+    }
+  }
+
+  _handleKeyDown(event) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+
+    const target = event.target;
+    if (target?.closest?.('select, textarea, [contenteditable]')) return;
+    if (target?.tagName === 'INPUT' && target.type !== 'radio') return;
+
+    if (INTERACTIVE_TURN_SIZES.has(this.size)) {
+      const modes = getSupportedTurnModes(this.size);
+      const digit = Number(event.key);
+      if (modes.length > 1 && digit >= 1 && digit <= modes.length) {
+        event.preventDefault();
+        this._setTurnLayerMode(modes[digit - 1].id);
+        return;
+      }
+
+      const keyLower = event.key.toLowerCase();
+      if (modes.length > 1 && keyLower === 'w') {
+        event.preventDefault();
+        this._setTurnLayerMode(this.turnLayerMode === 'wide' ? 'outer' : 'wide');
+        return;
+      }
+
+      const face = event.key.toUpperCase();
+      if (FACE_LABELS[face]) {
+        event.preventDefault();
+        const activeMode = modes.find(mode => mode.id === this.turnLayerMode) ?? modes[0];
+        this._applyFaceTurn(activeMode.buildMove(face, event.shiftKey));
+      }
+      return;
+    }
+
+    if (this.size === DEFAULT_CUBE_SIZE && this.solution) {
+      if (target?.closest?.('button, input, a')) return;
+      if (event.key === ' ') {
+        event.preventDefault();
+        this._togglePlayPause();
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        this._stepForward();
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        this._stepBackward();
+      }
+    }
   }
 
   _renderStickerPreview(state) {
@@ -268,7 +387,10 @@ class SolverPage {
     const controller = this.cubeController;
     if (!controller || !INTERACTIVE_TURN_SIZES.has(this.size) || !move) return;
 
-    controller.applyMoves(move, () => {
+    const canonical = parseMove(move, this.size);
+    this.lastMove = canonical.token;
+
+    controller.applyMoves(canonical.token, () => {
       if (this.cubeController !== controller) return;
       this._updateUI();
     });
@@ -279,6 +401,7 @@ class SolverPage {
     const controller = this.cubeController;
     if (!controller || controller.isBusy() || !INTERACTIVE_TURN_SIZES.has(this.size)) return;
 
+    this.lastMove = '';
     controller.loadState(new CubeState(null, this.size));
     this._updateUI();
   }
@@ -519,6 +642,12 @@ class SolverPage {
           ? 'Solved'
           : 'Solution ready';
     this._setStatus(statusText);
+
+    if (this.lastMoveBadge) {
+      const showLastMove = isInteractiveSize && Boolean(this.lastMove);
+      this.lastMoveBadge.hidden = !showLastMove;
+      this.lastMoveBadge.textContent = showLastMove ? `Last: ${this.lastMove}` : '';
+    }
 
     this.solution?.moves.forEach((_, index) => {
       const token = document.getElementById(`move-token-${index}`);
