@@ -9,6 +9,7 @@ import ScrambleGenerator from '../practice/ScrambleGenerator.js';
 import { COLORS, COLOR_HEX } from '../utils/constants.js';
 
 const DEFAULT_CUBE_SIZE = 3;
+const INTERACTIVE_TURN_SIZES = new Set([2, 4]);
 const FACE_LABELS = { U: 'Up', L: 'Left', F: 'Front', R: 'Right', B: 'Back', D: 'Down' };
 const FACE_TURN_DEFS = [
   { face: 'U', label: 'Up', color: COLOR_HEX.white },
@@ -19,6 +20,13 @@ const FACE_TURN_DEFS = [
   { face: 'B', label: 'Back', color: COLOR_HEX.blue }
 ];
 const EMPTY_MOVE_LIST = 'Scramble the cube to see the moves';
+const PLAYBACK_ICONS = {
+  restart: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  prev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+  play: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+  pause: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>',
+  next: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>'
+};
 
 class SolverPage {
   constructor() {
@@ -90,10 +98,10 @@ class SolverPage {
               <label class="solver-edu-toggle"><input type="checkbox" id="edu-toggle" checked> Show instructions</label>
             </div>
             <div class="solver-playback-buttons">
-              <button id="restart-btn" type="button" aria-label="Restart" title="Restart" disabled><i class="bx bx-reset" aria-hidden="true"></i></button>
-              <button id="prev-btn" type="button" aria-label="Previous move" title="Previous move" disabled><i class="bx bx-chevron-left" aria-hidden="true"></i></button>
-              <button id="play-pause-btn" type="button" aria-label="Play" title="Play" disabled><i class="bx bx-play" aria-hidden="true"></i></button>
-              <button id="next-btn" type="button" aria-label="Next move" title="Next move" disabled><i class="bx bx-chevron-right" aria-hidden="true"></i></button>
+              <button id="restart-btn" type="button" aria-label="Restart" title="Restart" disabled>${PLAYBACK_ICONS.restart}</button>
+              <button id="prev-btn" type="button" aria-label="Previous move" title="Previous move" disabled>${PLAYBACK_ICONS.prev}</button>
+              <button id="play-pause-btn" type="button" aria-label="Play" title="Play" disabled>${PLAYBACK_ICONS.play}</button>
+              <button id="next-btn" type="button" aria-label="Next move" title="Next move" disabled>${PLAYBACK_ICONS.next}</button>
             </div>
           </div>
         </section>
@@ -114,10 +122,14 @@ class SolverPage {
   }
 
   mount() {
+    this._abortController?.abort();
+    this._abortController = new AbortController();
+    const { signal } = this._abortController;
+
     this.cubeCanvas = document.getElementById('solver-cube-canvas');
     this.sizeInputs = [...document.querySelectorAll('input[name="cube-size"]')];
     this.sizeInputs.forEach(input => {
-      input.addEventListener('change', () => this._switchSize(Number(input.value)));
+      input.addEventListener('change', () => this._switchSize(Number(input.value)), { signal });
     });
 
     // Bind DOM controls
@@ -133,47 +145,47 @@ class SolverPage {
 
     // Event Bindings
     if (this.scrambleBtn) {
-      this.scrambleBtn.addEventListener('click', () => this._applyTestScramble());
+      this.scrambleBtn.addEventListener('click', () => this._applyTestScramble(), { signal });
     }
 
     if (this.resetCubeBtn) {
-      this.resetCubeBtn.addEventListener('click', () => this._resetFreeCube());
+      this.resetCubeBtn.addEventListener('click', () => this._resetFreeCube(), { signal });
     }
 
     if (this.faceTurnsPanel) {
       this.faceTurnsPanel.addEventListener('click', (event) => {
         const button = event.target.closest('button[data-move]');
         if (button) this._applyFaceTurn(button.dataset.move);
-      });
+      }, { signal });
     }
 
     if (this.playPauseBtn) {
-      this.playPauseBtn.addEventListener('click', () => this._togglePlayPause());
+      this.playPauseBtn.addEventListener('click', () => this._togglePlayPause(), { signal });
     }
 
     if (this.prevBtn) {
-      this.prevBtn.addEventListener('click', () => this._stepBackward());
+      this.prevBtn.addEventListener('click', () => this._stepBackward(), { signal });
     }
 
     if (this.nextBtn) {
-      this.nextBtn.addEventListener('click', () => this._stepForward());
+      this.nextBtn.addEventListener('click', () => this._stepForward(), { signal });
     }
 
     if (this.restartBtn) {
-      this.restartBtn.addEventListener('click', () => this._restart());
+      this.restartBtn.addEventListener('click', () => this._restart(), { signal });
     }
 
     if (this.speedSelect) {
       this.speedSelect.addEventListener('change', (e) => {
         this.cubeController?.setSpeed(Number(e.target.value));
-      });
+      }, { signal });
     }
 
     if (this.eduToggle) {
       this.eduToggle.addEventListener('change', (e) => {
         this.eduMode = e.target.checked;
         this._updateUI();
-      });
+      }, { signal });
     }
 
     this._renderSize();
@@ -207,14 +219,14 @@ class SolverPage {
 
   _renderSize() {
     const isSolverSize = this.size === DEFAULT_CUBE_SIZE;
-    const is2x2 = this.size === 2;
-    const is3DRenderedSize = is2x2 || isSolverSize;
+    const isInteractiveTurnSize = INTERACTIVE_TURN_SIZES.has(this.size);
+    const is3DRenderedSize = isInteractiveTurnSize || isSolverSize;
     this.cubeCanvas.replaceChildren();
     this.cubeCanvas.setAttribute('aria-label', `${this.size}×${this.size} cube`);
     this.scrambleBtn.hidden = !isSolverSize;
     this.scrambleBtn.disabled = !isSolverSize;
-    if (this.resetCubeBtn) this.resetCubeBtn.hidden = !is2x2;
-    if (this.faceTurnsPanel) this.faceTurnsPanel.hidden = !is2x2;
+    if (this.resetCubeBtn) this.resetCubeBtn.hidden = !isInteractiveTurnSize;
+    if (this.faceTurnsPanel) this.faceTurnsPanel.hidden = !isInteractiveTurnSize;
     document.getElementById('solver-playback').hidden = !isSolverSize;
     const moves = document.querySelector('.solver-moves');
     moves.hidden = !isSolverSize;
@@ -226,8 +238,7 @@ class SolverPage {
         size: this.size,
         autoRotate: false,
         enableZoom: true,
-        enablePan: false,
-        cameraPos: [4.2, 4.2, 6.2]
+        enablePan: false
       });
       this.cubeController.setSpeed(Number(this.speedSelect.value));
     } else {
@@ -248,14 +259,14 @@ class SolverPage {
     this.cubeCanvas.innerHTML = `
       <figure class="solver-preview">
         <div class="solver-cube-net" style="--face-size: ${state.size}" role="img" aria-label="Solved ${state.size}×${state.size} sticker layout">${faces}</div>
-        <figcaption>3D playback is available for 3×3</figcaption>
+        <figcaption>${state.size}×${state.size} 3D rendering is scheduled next; 2×2, 3×3, and 4×4 render live in 3D</figcaption>
       </figure>
     `;
   }
 
   _applyFaceTurn(move) {
     const controller = this.cubeController;
-    if (!controller || this.size !== 2 || !move) return;
+    if (!controller || !INTERACTIVE_TURN_SIZES.has(this.size) || !move) return;
 
     controller.applyMoves(move, () => {
       if (this.cubeController !== controller) return;
@@ -266,9 +277,9 @@ class SolverPage {
 
   _resetFreeCube() {
     const controller = this.cubeController;
-    if (!controller || controller.isBusy() || this.size !== 2) return;
+    if (!controller || controller.isBusy() || !INTERACTIVE_TURN_SIZES.has(this.size)) return;
 
-    controller.loadState(new CubeState(null, 2));
+    controller.loadState(new CubeState(null, this.size));
     this._updateUI();
   }
 
@@ -480,7 +491,7 @@ class SolverPage {
     const atEnd = this.currentIndex === moveCount;
     if (this.playPauseBtn) {
       const action = this.isPlaying ? 'Pause' : 'Play';
-      this.playPauseBtn.innerHTML = `<i class="bx bx-${action.toLowerCase()}" aria-hidden="true"></i>`;
+      this.playPauseBtn.innerHTML = this.isPlaying ? PLAYBACK_ICONS.pause : PLAYBACK_ICONS.play;
       this.playPauseBtn.setAttribute('aria-label', action);
       this.playPauseBtn.title = action;
       this.playPauseBtn.disabled = atEnd;
@@ -489,16 +500,17 @@ class SolverPage {
     if (this.nextBtn) this.nextBtn.disabled = atEnd;
     if (this.restartBtn) this.restartBtn.disabled = moveCount === 0;
 
-    const is2x2Busy = this.size === 2 && (this.cubeController?.isBusy() ?? false);
-    const is2x2Solved = this.size === 2 && (this.cubeController?.getState().isSolved() ?? true);
+    const isInteractiveSize = INTERACTIVE_TURN_SIZES.has(this.size);
+    const isInteractiveBusy = isInteractiveSize && (this.cubeController?.isBusy() ?? false);
+    const isInteractiveSolved = isInteractiveSize && (this.cubeController?.getState().isSolved() ?? true);
     if (this.resetCubeBtn) {
-      this.resetCubeBtn.disabled = this.size !== 2 || is2x2Busy || is2x2Solved;
+      this.resetCubeBtn.disabled = !isInteractiveSize || isInteractiveBusy || isInteractiveSolved;
     }
 
-    const statusText = this.size === 2
-      ? is2x2Busy
+    const statusText = isInteractiveSize
+      ? isInteractiveBusy
         ? 'Turning…'
-        : is2x2Solved
+        : isInteractiveSolved
           ? 'Solved'
           : 'Modified'
       : this.size !== DEFAULT_CUBE_SIZE
@@ -530,11 +542,18 @@ class SolverPage {
   }
 
   destroy() {
+    this._abortController?.abort();
+    this._abortController = null;
+
     if (this.cubeController) {
       this.cubeController.dispose();
       this.cubeController = null;
       console.log('SolverPage resources cleaned up');
     }
+
+    this.cubeCanvas?.replaceChildren();
+    this.cubeCanvas = null;
+    this.sizeInputs = [];
 
     // Null remaining state so stale closures referencing 'this' are safe
     this.solution    = null;

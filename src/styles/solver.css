@@ -114,7 +114,7 @@
   display: grid;
   place-items: center;
   min-width: 0;
-  height: clamp(280px, 56vw, 520px);
+  height: clamp(300px, 68vw, 520px);
   overflow: hidden;
   border: 1px solid var(--solver-border);
   border-radius: 12px;
@@ -241,7 +241,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   padding: 0 8px;
   font-variant-numeric: tabular-nums;
@@ -260,7 +260,17 @@
   flex-shrink: 0;
   border-radius: 999px;
   background: var(--face-color);
-  box-shadow: inset 0 0 0 1px rgba(36, 38, 42, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(36, 38, 42, 0.34);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .solver-turn-btn {
+    transition: none;
+  }
+
+  .solver-turn-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .solver-playback-buttons button {

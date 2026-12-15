@@ -1,5 +1,40 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { getCubeGeometrySpec } from './CubeModel.js';
+
+const DEFAULT_CAMERA_DIRECTION = [4.2, 4.2, 6.2];
+
+/**
+ * Derive responsive camera distance, position, and OrbitControls bounds from cube size and aspect.
+ * @param {number} size
+ * @param {number} aspect
+ * @param {number} fovDeg
+ */
+export function getCameraFraming(size = 3, aspect = 1, fovDeg = 45) {
+  const { cubeSpan } = getCubeGeometrySpec(size);
+  const boundingRadius = (cubeSpan / 2) * Math.sqrt(3);
+  const halfFovRad = THREE.MathUtils.degToRad(fovDeg / 2);
+  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+  const effectiveHalfTan = Math.tan(halfFovRad) * Math.min(1, Math.max(0.45, safeAspect));
+  const densityMargin = 1.32 + (size - 2) * 0.05;
+  const distance = (boundingRadius / effectiveHalfTan) * densityMargin;
+
+  const [dx, dy, dz] = DEFAULT_CAMERA_DIRECTION;
+  const dirLen = Math.hypot(dx, dy, dz);
+  const cameraPos = [
+    (dx / dirLen) * distance,
+    (dy / dirLen) * distance,
+    (dz / dirLen) * distance
+  ];
+
+  return {
+    cameraPos,
+    distance,
+    minDistance: Math.max(3, cubeSpan * 1.15),
+    maxDistance: Math.max(12, distance * 1.65),
+    cubeSpan
+  };
+}
 
 class CubeScene {
   /**
@@ -9,13 +44,8 @@ class CubeScene {
    */
   constructor(container, options = {}) {
     this.container = container;
-    this.options = {
-      autoRotate: false,
-      enableZoom: true,
-      enablePan: false,
-      cameraPos: [4, 4, 6],
-      ...options
-    };
+    this.size = options.size ?? 3;
+    this._hasCustomCameraPos = Array.isArray(options.cameraPos);
 
     this.width  = this.container.clientWidth  || 400;
     this.height = this.container.clientHeight || 400;
@@ -23,11 +53,19 @@ class CubeScene {
     if (this.width  <= 0) this.width  = 400;
     if (this.height <= 0) this.height = 400;
 
+    const framing = getCameraFraming(this.size, this.width / this.height, 45);
+    this.options = {
+      autoRotate: false,
+      enableZoom: true,
+      enablePan: false,
+      cameraPos: framing.cameraPos,
+      minDistance: framing.minDistance,
+      maxDistance: framing.maxDistance,
+      ...options
+    };
+
     // 1. Create Scene
     this.scene = new THREE.Scene();
-    
-    // Support transparent or tailored background based on active theme
-    const isLightTheme = document.body.classList.contains('light-theme');
     this.scene.background = null; // Transparent so it blends with CSS container background
 
     // 2. Set up Camera
@@ -47,8 +85,8 @@ class CubeScene {
     this.controls.dampingFactor = 0.05;
     this.controls.enableZoom = this.options.enableZoom;
     this.controls.enablePan = this.options.enablePan;
-    this.controls.minDistance = 3;
-    this.controls.maxDistance = 12;
+    this.controls.minDistance = this.options.minDistance;
+    this.controls.maxDistance = this.options.maxDistance;
 
     // 5. Configure Lighting
     this._setupLights();
@@ -129,6 +167,17 @@ class CubeScene {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
 
+    if (!this._hasCustomCameraPos) {
+      const framing = getCameraFraming(this.size, this.camera.aspect, this.camera.fov);
+      if (this.controls) {
+        this.controls.minDistance = framing.minDistance;
+        this.controls.maxDistance = framing.maxDistance;
+      }
+      if (this.camera.position.length() < framing.distance) {
+        this.camera.position.setLength(framing.distance);
+      }
+    }
+
     this.renderer.setSize(this.width, this.height);
   }
 
@@ -138,12 +187,22 @@ class CubeScene {
   dispose() {
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
     }
 
-    window.removeEventListener('resize', this.resizeHandler);
+    if (this.resizeHandler) {
+      window.removeEventListener('resize', this.resizeHandler);
+      this.resizeHandler = null;
+    }
 
     if (this.controls) {
       this.controls.dispose();
+      this.controls = null;
+    }
+
+    if (this.scene) {
+      this.scene.clear();
+      this.scene = null;
     }
 
     if (this.renderer) {
@@ -151,8 +210,11 @@ class CubeScene {
         this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
       }
       this.renderer.dispose();
+      this.renderer.forceContextLoss?.();
+      this.renderer = null;
     }
 
+    this.camera = null;
     this.onUpdateCallbacks = [];
   }
 }

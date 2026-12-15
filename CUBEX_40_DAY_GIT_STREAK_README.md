@@ -16,7 +16,7 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 6 / 80
+- Completed tasks: 7 / 80
 - Completed days: 3 / 40
 - Current day: 4 (verify against Git and checklist)
 
@@ -80,7 +80,7 @@ Daily log (2026-12-14): Implemented size-aware 3D cubie and sticker generation i
 
 #### Day 04
 
-- [ ] **04.1 — Implement 4×4 rendering**
+- [x] **04.1 — Implement 4×4 rendering**
   - Implementation: Generate 16 stickers per face with correct spacing.
   - Acceptance: All faces render without overlap.
   - Commit: `Implement 4×4 rendering`

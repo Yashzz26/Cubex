@@ -4,11 +4,89 @@ import { SUPPORTED_CUBE_SIZES } from './CubeState.js';
 
 const BASE_CUBE_SPAN = 3.03;
 
+/**
+ * Derive cubie/sticker geometry dimensions and gaps from cube size while keeping 3×3 exact.
+ * @param {number} size
+ * @returns {Object}
+ */
+export function getCubeGeometrySpec(size) {
+  if (!SUPPORTED_CUBE_SIZES.includes(size)) {
+    throw new RangeError('Cube size must be 2, 3, 4, or 5');
+  }
+
+  const spacing = BASE_CUBE_SPAN / size;
+  const scale = spacing / 1.01;
+  const cubieSize = 0.98 * scale;
+  const cubieGap = spacing - cubieSize;
+  const stickerSize = 0.80 * scale;
+  const stickerGap = spacing - stickerSize;
+  const stickerRadius = 0.15 * scale;
+  const stickerOffset = cubieSize / 2 + Math.max(0.001, 0.001 * scale);
+  const halfOffset = (size - 1) / 2;
+  const cubeSpan = (size - 1) * spacing + cubieSize;
+
+  return {
+    size,
+    spacing,
+    scale,
+    cubieSize,
+    cubieGap,
+    stickerSize,
+    stickerGap,
+    stickerRadius,
+    stickerOffset,
+    halfOffset,
+    cubeSpan
+  };
+}
+
+/**
+ * Classify a cubie by grid indices without assuming fixed center pieces exist on even sizes.
+ * @param {number} ix
+ * @param {number} iy
+ * @param {number} iz
+ * @param {number} size
+ * @returns {{ pieceType: string, isFixedCenter: boolean }}
+ */
+export function classifyCubiePosition(ix, iy, iz, size) {
+  const last = size - 1;
+  const boundaryCount =
+    Number(ix === 0 || ix === last) +
+    Number(iy === 0 || iy === last) +
+    Number(iz === 0 || iz === last);
+
+  if (boundaryCount === 3) {
+    return { pieceType: 'corner', isFixedCenter: false };
+  }
+
+  if (boundaryCount === 2) {
+    if (size % 2 === 1) {
+      const mid = (size - 1) / 2;
+      const isMiddleEdge =
+        (ix === mid && (iy === 0 || iy === last) && (iz === 0 || iz === last)) ||
+        (iy === mid && (ix === 0 || ix === last) && (iz === 0 || iz === last)) ||
+        (iz === mid && (ix === 0 || ix === last) && (iy === 0 || iy === last));
+      return { pieceType: isMiddleEdge ? 'edge' : 'wing', isFixedCenter: false };
+    }
+    return { pieceType: 'wing', isFixedCenter: false };
+  }
+
+  if (boundaryCount === 1) {
+    const mid = (size - 1) / 2;
+    const isFixedCenter = size % 2 === 1 && (
+      (ix === mid && iy === mid) ||
+      (ix === mid && iz === mid) ||
+      (iy === mid && iz === mid)
+    );
+    return { pieceType: 'center', isFixedCenter };
+  }
+
+  return { pieceType: 'core', isFixedCenter: false };
+}
+
 class CubeModel {
   constructor(size = 3) {
-    if (!SUPPORTED_CUBE_SIZES.includes(size)) {
-      throw new RangeError('Cube size must be 2, 3, 4, or 5');
-    }
+    const spec = getCubeGeometrySpec(size);
 
     this.size = size;
     this.group = new THREE.Group();
@@ -16,13 +94,16 @@ class CubeModel {
     this.geometries = [];
 
     // Keep overall cube footprint consistent across sizes while preserving 3x3 dimensions.
-    this.spacing = BASE_CUBE_SPAN / size;
-    const scale = this.spacing / 1.01;
-    this.cubieSize = 0.98 * scale;
-    this.stickerSize = 0.80 * scale;
-    this.stickerRadius = 0.15 * scale;
-    this.stickerOffset = this.cubieSize / 2 + 0.001;
-    this.halfOffset = (size - 1) / 2;
+    this.geometrySpec = spec;
+    this.spacing = spec.spacing;
+    this.cubieGap = spec.cubieGap;
+    this.cubieSize = spec.cubieSize;
+    this.stickerGap = spec.stickerGap;
+    this.stickerSize = spec.stickerSize;
+    this.stickerRadius = spec.stickerRadius;
+    this.stickerOffset = spec.stickerOffset;
+    this.halfOffset = spec.halfOffset;
+    this.cubeSpan = spec.cubeSpan;
 
     this._initMaterials();
     this._buildCube();
@@ -86,12 +167,12 @@ class CubeModel {
 
     const last = this.size - 1;
     const stickerFaces = [
-      { test: (_, iy) => iy === last, color: 'W', pos: [0, this.stickerOffset, 0], rot: [-Math.PI / 2, 0, 0] },
-      { test: (_, iy) => iy === 0, color: 'Y', pos: [0, -this.stickerOffset, 0], rot: [Math.PI / 2, 0, 0] },
-      { test: (ix) => ix === 0, color: 'O', pos: [-this.stickerOffset, 0, 0], rot: [0, -Math.PI / 2, 0] },
-      { test: (ix) => ix === last, color: 'R', pos: [this.stickerOffset, 0, 0], rot: [0, Math.PI / 2, 0] },
-      { test: (_, __, iz) => iz === last, color: 'G', pos: [0, 0, this.stickerOffset], rot: [0, 0, 0] },
-      { test: (_, __, iz) => iz === 0, color: 'B', pos: [0, 0, -this.stickerOffset], rot: [0, Math.PI, 0] }
+      { face: 'U', test: (_, iy) => iy === last, color: 'W', pos: [0, this.stickerOffset, 0], rot: [-Math.PI / 2, 0, 0], normal: [0, 1, 0] },
+      { face: 'D', test: (_, iy) => iy === 0, color: 'Y', pos: [0, -this.stickerOffset, 0], rot: [Math.PI / 2, 0, 0], normal: [0, -1, 0] },
+      { face: 'L', test: (ix) => ix === 0, color: 'O', pos: [-this.stickerOffset, 0, 0], rot: [0, -Math.PI / 2, 0], normal: [-1, 0, 0] },
+      { face: 'R', test: (ix) => ix === last, color: 'R', pos: [this.stickerOffset, 0, 0], rot: [0, Math.PI / 2, 0], normal: [1, 0, 0] },
+      { face: 'F', test: (_, __, iz) => iz === last, color: 'G', pos: [0, 0, this.stickerOffset], rot: [0, 0, 0], normal: [0, 0, 1] },
+      { face: 'B', test: (_, __, iz) => iz === 0, color: 'B', pos: [0, 0, -this.stickerOffset], rot: [0, Math.PI, 0], normal: [0, 0, -1] }
     ];
 
     for (let ix = 0; ix < this.size; ix++) {
@@ -102,10 +183,16 @@ class CubeModel {
           const x = ix - this.halfOffset;
           const y = iy - this.halfOffset;
           const z = iz - this.halfOffset;
+          const { pieceType, isFixedCenter } = classifyCubiePosition(ix, iy, iz, this.size);
 
           const cubie = new THREE.Group();
           cubie.position.set(x * this.spacing, y * this.spacing, z * this.spacing);
-          cubie.userData = { initialPos: { x, y, z }, gridPos: { ix, iy, iz } };
+          cubie.userData = {
+            initialPos: { x, y, z },
+            gridPos: { ix, iy, iz },
+            pieceType,
+            isFixedCenter
+          };
 
           const coreMesh = new THREE.Mesh(coreGeo, this.coreMaterial);
           cubie.add(coreMesh);
@@ -115,7 +202,11 @@ class CubeModel {
             const sticker = new THREE.Mesh(stickerGeo, this.stickerMaterials[spec.color]);
             sticker.position.set(...spec.pos);
             sticker.rotation.set(...spec.rot);
-            sticker.userData = { isSticker: true };
+            sticker.userData = {
+              isSticker: true,
+              initialFace: spec.face,
+              outwardNormal: [...spec.normal]
+            };
             cubie.add(sticker);
           }
 
@@ -132,7 +223,7 @@ class CubeModel {
    * @param {CubeState} cubeState - The logical state to read colors from.
    */
   syncFromLogicalState(cubeState) {
-    if (!cubeState || cubeState.size !== this.size) return;
+    if (!cubeState || cubeState.size !== this.size || this.cubies.length === 0) return;
 
     this.group.updateMatrixWorld(true);
     const stickerPos = new THREE.Vector3();
@@ -203,13 +294,35 @@ class CubeModel {
   }
 
   /**
-   * Dispose shared geometries and materials.
+   * Count shell cubie roles for diagnostics and verification.
+   * @returns {{ corner: number, wing: number, edge: number, center: number, fixedCenter: number }}
+   */
+  getPieceBreakdown() {
+    const counts = { corner: 0, wing: 0, edge: 0, center: 0, fixedCenter: 0 };
+    for (const cubie of this.cubies) {
+      const { pieceType, isFixedCenter } = cubie.userData || {};
+      if (pieceType && counts[pieceType] !== undefined) {
+        counts[pieceType] += 1;
+      }
+      if (isFixedCenter) {
+        counts.fixedCenter += 1;
+      }
+    }
+    return counts;
+  }
+
+  /**
+   * Dispose shared geometries, materials, and cubie references.
    */
   dispose() {
     this.geometries.forEach(geo => geo.dispose());
     this.geometries = [];
     this.coreMaterial?.dispose();
+    this.coreMaterial = null;
     Object.values(this.stickerMaterials).forEach(mat => mat.dispose());
+    this.stickerMaterials = {};
+    this.group.clear();
+    this.cubies = [];
   }
 
   /**

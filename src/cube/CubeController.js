@@ -21,7 +21,7 @@ class CubeController {
     this.size = this.options.size;
 
     // 1. Initialize Scene
-    this.cubeScene = new CubeScene(this.container, this.options);
+    this.cubeScene = new CubeScene(this.container, { ...this.options, size: this.size });
 
     // 2. Initialize Cube Model
     this.cubeModel = new CubeModel(this.size);
@@ -160,16 +160,19 @@ class CubeController {
    * Tear down all resources cleanly.
    */
   dispose() {
-    if (this.cubeScene) {
-      this.cubeScene.dispose();
-      this.cubeScene = null;
-    }
     if (this.animationQueue) {
       this.animationQueue.onQueueComplete = null;
       this.clearQueue();
       this.animationQueue = null;
     }
-    this.rotationEngine = null;
+    if (this.rotationEngine) {
+      this.rotationEngine.isAnimating = false;
+      this.rotationEngine = null;
+    }
+    if (this.cubeScene) {
+      this.cubeScene.dispose();
+      this.cubeScene = null;
+    }
     this.cubeModel?.dispose();
     this.cubeModel = null;
     this.cubeState = null;
