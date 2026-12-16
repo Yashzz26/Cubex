@@ -75,8 +75,9 @@ class CubeScene {
     // 3. Set up Renderer
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setSize(this.width, this.height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
+    this.renderer.domElement.style.touchAction = 'none';
     this.container.appendChild(this.renderer.domElement);
 
     // 4. Set up Controls
@@ -178,6 +179,7 @@ class CubeScene {
       }
     }
 
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(this.width, this.height);
   }
 
@@ -214,7 +216,10 @@ class CubeScene {
       this.renderer = null;
     }
 
+    this.keyLight = null;
+    this.fillLight = null;
     this.camera = null;
+    this.container = null;
     this.onUpdateCallbacks = [];
   }
 }

@@ -7,10 +7,10 @@ import { getInverseMove } from '../utils/math.js';
 import ManualNetState from '../manual/ManualNetState.js';
 import storageManager from '../storage/StorageManager.js';
 import ScrambleGenerator from '../practice/ScrambleGenerator.js';
-import { COLORS, COLOR_HEX } from '../utils/constants.js';
+import { COLOR_HEX } from '../utils/constants.js';
 
 const DEFAULT_CUBE_SIZE = 3;
-const INTERACTIVE_TURN_SIZES = new Set([2, 4]);
+const INTERACTIVE_TURN_SIZES = new Set([2, 4, 5]);
 const FACE_LABELS = { U: 'Up', L: 'Left', F: 'Front', R: 'Right', B: 'Back', D: 'Down' };
 const FACE_TURN_DEFS = [
   { face: 'U', label: 'Up', color: COLOR_HEX.white },
@@ -234,7 +234,6 @@ class SolverPage {
   _renderSize() {
     const isSolverSize = this.size === DEFAULT_CUBE_SIZE;
     const isInteractiveTurnSize = INTERACTIVE_TURN_SIZES.has(this.size);
-    const is3DRenderedSize = isInteractiveTurnSize || isSolverSize;
     this.cubeCanvas.replaceChildren();
     this.cubeCanvas.setAttribute('aria-label', `${this.size}×${this.size} cube`);
     this.scrambleBtn.hidden = !isSolverSize;
@@ -252,17 +251,13 @@ class SolverPage {
     document.getElementById('move-count-indicator').textContent = '0 moves';
     document.getElementById('move-sequence-container').textContent = EMPTY_MOVE_LIST;
 
-    if (is3DRenderedSize) {
-      this.cubeController = new CubeController(this.cubeCanvas, {
-        size: this.size,
-        autoRotate: false,
-        enableZoom: true,
-        enablePan: false
-      });
-      this.cubeController.setSpeed(Number(this.speedSelect.value));
-    } else {
-      this._renderStickerPreview(new CubeState(null, this.size));
-    }
+    this.cubeController = new CubeController(this.cubeCanvas, {
+      size: this.size,
+      autoRotate: false,
+      enableZoom: true,
+      enablePan: false
+    });
+    this.cubeController.setSpeed(Number(this.speedSelect.value));
     this._updateUI();
   }
 
@@ -364,23 +359,6 @@ class SolverPage {
         this._stepBackward();
       }
     }
-  }
-
-  _renderStickerPreview(state) {
-    const faces = Object.entries(FACE_LABELS).map(([face, label]) => `
-      <div class="solver-preview-face" data-face="${face}" aria-label="${label} face">
-        ${state.faces[face].map(color =>
-          `<span class="solver-preview-sticker" style="--sticker-color: ${COLOR_HEX[COLORS[color]]}" aria-hidden="true"></span>`
-        ).join('')}
-      </div>
-    `).join('');
-
-    this.cubeCanvas.innerHTML = `
-      <figure class="solver-preview">
-        <div class="solver-cube-net" style="--face-size: ${state.size}" role="img" aria-label="Solved ${state.size}×${state.size} sticker layout">${faces}</div>
-        <figcaption>${state.size}×${state.size} 3D rendering is scheduled next; 2×2, 3×3, and 4×4 render live in 3D</figcaption>
-      </figure>
-    `;
   }
 
   _applyFaceTurn(move) {
@@ -636,11 +614,9 @@ class SolverPage {
         : isInteractiveSolved
           ? 'Solved'
           : 'Modified'
-      : this.size !== DEFAULT_CUBE_SIZE
-        ? 'Solved preview'
-        : atEnd
-          ? 'Solved'
-          : 'Solution ready';
+      : atEnd
+        ? 'Solved'
+        : 'Solution ready';
     this._setStatus(statusText);
 
     if (this.lastMoveBadge) {
@@ -683,6 +659,20 @@ class SolverPage {
     this.cubeCanvas?.replaceChildren();
     this.cubeCanvas = null;
     this.sizeInputs = [];
+    this.scrambleBtn = null;
+    this.resetCubeBtn = null;
+    this.faceTurnsPanel = null;
+    this.layerFieldset = null;
+    this.layerOptions = null;
+    this.turnGrid = null;
+    this.shortcutHint = null;
+    this.lastMoveBadge = null;
+    this.playPauseBtn = null;
+    this.prevBtn = null;
+    this.nextBtn = null;
+    this.restartBtn = null;
+    this.speedSelect = null;
+    this.eduToggle = null;
 
     // Null remaining state so stale closures referencing 'this' are safe
     this.solution    = null;

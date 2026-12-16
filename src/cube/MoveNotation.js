@@ -320,5 +320,18 @@ export function getSupportedTurnModes(size) {
     });
   }
 
+  if (size >= 5) {
+    modes.push({
+      id: 'inner3',
+      label: 'Middle (3x)',
+      buildMove: (face, prime = false) => `3${face}${prime ? "'" : ''}`
+    });
+    modes.push({
+      id: 'wide4',
+      label: '4-Wide',
+      buildMove: (face, prime = false) => `4${face}w${prime ? "'" : ''}`
+    });
+  }
+
   return modes;
 }

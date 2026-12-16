@@ -16,7 +16,7 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 8 / 80
+- Completed tasks: 9 / 80
 - Completed days: 4 / 40
 - Current day: 5 (verify against Git and checklist)
 
@@ -94,7 +94,7 @@ Daily log (2026-12-15): Implemented 4×4 3D rendering in CubeModel/CubeScene/Cub
 
 #### Day 05
 
-- [ ] **05.1 — Implement 5×5 rendering**
+- [x] **05.1 — Implement 5×5 rendering**
   - Implementation: Generate 25 stickers per face and dispose old meshes.
   - Acceptance: Repeated size switching does not leak meshes.
   - Commit: `Implement 5×5 rendering`

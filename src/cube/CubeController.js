@@ -157,12 +157,17 @@ class CubeController {
    */
   dispose() {
     if (this.animationQueue) {
+      this.animationQueue.onMoveStart = null;
+      this.animationQueue.onMoveComplete = null;
       this.animationQueue.onQueueComplete = null;
       this.clearQueue();
+      this.animationQueue.rotationEngine = null;
       this.animationQueue = null;
     }
     if (this.rotationEngine) {
       this.rotationEngine.isAnimating = false;
+      this.rotationEngine.cubeModel = null;
+      this.rotationEngine.cubeScene = null;
       this.rotationEngine = null;
     }
     if (this.cubeScene) {
@@ -172,6 +177,7 @@ class CubeController {
     this.cubeModel?.dispose();
     this.cubeModel = null;
     this.cubeState = null;
+    this.container = null;
 
     if (window.cubeController === this) {
       delete window.cubeController;

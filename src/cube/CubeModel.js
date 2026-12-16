@@ -72,16 +72,17 @@ export function classifyCubiePosition(ix, iy, iz, size) {
   }
 
   if (boundaryCount === 1) {
-    const mid = (size - 1) / 2;
-    const isFixedCenter = size % 2 === 1 && (
-      (ix === mid && iy === mid) ||
-      (ix === mid && iz === mid) ||
-      (iy === mid && iz === mid)
-    );
-    return { pieceType: 'center', isFixedCenter };
+    if (size % 2 === 1) {
+      const mid = (size - 1) / 2;
+      const midCount = Number(ix === mid) + Number(iy === mid) + Number(iz === mid);
+      const isFixedCenter = midCount === 2;
+      const centerRole = midCount === 2 ? 'fixed' : midCount === 1 ? 't-center' : 'x-center';
+      return { pieceType: 'center', isFixedCenter, centerRole };
+    }
+    return { pieceType: 'center', isFixedCenter: false, centerRole: 'oblique' };
   }
 
-  return { pieceType: 'core', isFixedCenter: false };
+  return { pieceType: 'core', isFixedCenter: false, centerRole: null };
 }
 
 class CubeModel {
@@ -183,7 +184,7 @@ class CubeModel {
           const x = ix - this.halfOffset;
           const y = iy - this.halfOffset;
           const z = iz - this.halfOffset;
-          const { pieceType, isFixedCenter } = classifyCubiePosition(ix, iy, iz, this.size);
+          const { pieceType, isFixedCenter, centerRole } = classifyCubiePosition(ix, iy, iz, this.size);
 
           const cubie = new THREE.Group();
           cubie.position.set(x * this.spacing, y * this.spacing, z * this.spacing);
@@ -191,7 +192,8 @@ class CubeModel {
             initialPos: { x, y, z },
             gridPos: { ix, iy, iz },
             pieceType,
-            isFixedCenter
+            isFixedCenter,
+            ...(centerRole ? { centerRole } : {})
           };
 
           const coreMesh = new THREE.Mesh(coreGeo, this.coreMaterial);

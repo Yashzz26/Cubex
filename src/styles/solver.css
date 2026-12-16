@@ -127,57 +127,21 @@
 .solver-cube-area canvas {
   display: block;
   max-width: 100%;
+  touch-action: none;
 }
 
-.solver-preview {
-  display: grid;
-  gap: 16px;
-  justify-items: center;
-  width: min(100%, 420px);
-  padding: 16px;
-  text-align: center;
-}
-
-.solver-cube-net {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-areas: ". U . ." "L F R B" ". D . .";
-  gap: 4px;
-  width: 100%;
-}
-
-.solver-preview-face {
-  display: grid;
-  grid-template-columns: repeat(var(--face-size), minmax(0, 1fr));
-  gap: 1px;
-  padding: 2px;
-  border-radius: 4px;
-  background: var(--solver-ink);
-  aspect-ratio: 1;
-}
-
-.solver-preview-face[data-face="U"] { grid-area: U; }
-.solver-preview-face[data-face="L"] { grid-area: L; }
-.solver-preview-face[data-face="F"] { grid-area: F; }
-.solver-preview-face[data-face="R"] { grid-area: R; }
-.solver-preview-face[data-face="B"] { grid-area: B; }
-.solver-preview-face[data-face="D"] { grid-area: D; }
-
-.solver-preview-sticker {
-  background: var(--sticker-color);
-  border-radius: 2px;
-}
-
-.solver-preview figcaption,
 .solver-controls,
 .solver-moves {
   font-size: 0.875rem;
 }
 
-.solver-preview figcaption,
 .solver-moves-header span,
 .solver-move-list {
   color: var(--solver-muted);
+}
+
+.solver-workspace :is(button, select, .solver-size-label, .solver-layer-label) {
+  touch-action: manipulation;
 }
 
 .solver-controls,
@@ -312,8 +276,8 @@
 
 @media (min-width: 576px) and (max-width: 999px) {
   .solver-layer-options {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    max-width: 440px;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    max-width: 640px;
   }
 }
 
