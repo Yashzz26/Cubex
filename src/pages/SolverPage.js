@@ -42,6 +42,8 @@ class SolverPage {
     this.eduMode = true;
     this.turnLayerMode = 'outer';
     this.lastMove = '';
+    this.activeScramble = null;
+    this._copyFeedbackTimer = null;
   }
 
   render() {
@@ -74,6 +76,19 @@ class SolverPage {
             </div>
             <button id="test-scramble-btn" type="button">Scramble</button>
             <button id="reset-cube-btn" type="button" hidden disabled>Reset</button>
+          </div>
+          <div id="solver-scramble-panel" class="solver-scramble-panel">
+            <div class="solver-scramble-header">
+              <h3>Scramble</h3>
+              <span class="solver-scramble-note">Non-official random-move</span>
+            </div>
+            <p id="solver-scramble-text" class="solver-scramble-text" aria-label="Generated scramble"></p>
+            <div class="solver-scramble-actions">
+              <button id="regenerate-scramble-btn" type="button">Regenerate</button>
+              <button id="copy-scramble-btn" type="button">Copy</button>
+              <button id="apply-scramble-btn" type="button">Apply</button>
+            </div>
+            <p id="solver-scramble-feedback" class="solver-scramble-feedback" role="status" aria-live="polite" hidden></p>
           </div>
           <div id="solver-face-turns" class="solver-face-turns" hidden>
             <fieldset id="solver-layer-fieldset" class="solver-layer-fieldset" hidden>
@@ -133,6 +148,12 @@ class SolverPage {
     // Bind DOM controls
     this.scrambleBtn = document.getElementById('test-scramble-btn');
     this.resetCubeBtn = document.getElementById('reset-cube-btn');
+    this.scramblePanel = document.getElementById('solver-scramble-panel');
+    this.scrambleTextEl = document.getElementById('solver-scramble-text');
+    this.regenerateScrambleBtn = document.getElementById('regenerate-scramble-btn');
+    this.copyScrambleBtn = document.getElementById('copy-scramble-btn');
+    this.applyScrambleBtn = document.getElementById('apply-scramble-btn');
+    this.scrambleFeedbackEl = document.getElementById('solver-scramble-feedback');
     this.faceTurnsPanel = document.getElementById('solver-face-turns');
     this.layerFieldset = document.getElementById('solver-layer-fieldset');
     this.layerOptions = document.getElementById('solver-layer-options');
@@ -153,6 +174,18 @@ class SolverPage {
 
     if (this.resetCubeBtn) {
       this.resetCubeBtn.addEventListener('click', () => this._resetFreeCube(), { signal });
+    }
+
+    if (this.regenerateScrambleBtn) {
+      this.regenerateScrambleBtn.addEventListener('click', () => this._regenerateScramble(), { signal });
+    }
+
+    if (this.copyScrambleBtn) {
+      this.copyScrambleBtn.addEventListener('click', () => this._copyScramble(), { signal });
+    }
+
+    if (this.applyScrambleBtn) {
+      this.applyScrambleBtn.addEventListener('click', () => this._applyDisplayedScramble(), { signal });
     }
 
     if (this.layerOptions) {
@@ -258,6 +291,105 @@ class SolverPage {
       enablePan: false
     });
     this.cubeController.setSpeed(Number(this.speedSelect.value));
+    this._regenerateScramble();
+    this._updateUI();
+  }
+
+  _regenerateScramble() {
+    this.activeScramble = ScrambleGenerator.createScramble(this.size);
+    if (this.scrambleTextEl) {
+      this.scrambleTextEl.textContent = this.activeScramble.notation;
+      this.scrambleTextEl.dataset.size = String(this.size);
+    }
+    this._setScrambleFeedback('');
+  }
+
+  _setScrambleFeedback(message) {
+    if (this._copyFeedbackTimer) {
+      clearTimeout(this._copyFeedbackTimer);
+      this._copyFeedbackTimer = null;
+    }
+    if (!this.scrambleFeedbackEl) return;
+    this.scrambleFeedbackEl.hidden = !message;
+    this.scrambleFeedbackEl.textContent = message;
+  }
+
+  async _copyScramble() {
+    const text = this.scrambleTextEl?.textContent || this.activeScramble?.notation || '';
+    if (!text) return;
+
+    let copied = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch {}
+    }
+
+    if (!copied && typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {}
+      textarea.remove();
+    }
+
+    this._setScrambleFeedback(copied ? 'Copied scramble to clipboard' : 'Clipboard copy unavailable');
+    this._copyFeedbackTimer = setTimeout(() => this._setScrambleFeedback(''), 2000);
+  }
+
+  _applyDisplayedScramble() {
+    const controller = this.cubeController;
+    if (!controller || controller.isBusy()) return;
+
+    const validation = ScrambleGenerator.validateScramble(this.activeScramble, this.size);
+    if (!validation.valid) {
+      this._setScrambleFeedback(validation.error);
+      return;
+    }
+
+    this.solution = null;
+    this.currentIndex = 0;
+    this.isPlaying = false;
+    this.lastMove = '';
+    this._setScrambleFeedback('');
+
+    const isSolverSize = this.size === DEFAULT_CUBE_SIZE;
+    if (isSolverSize) {
+      const moveCountEl = document.getElementById('move-count-indicator');
+      const moveListEl = document.getElementById('move-sequence-container');
+      if (moveCountEl) moveCountEl.textContent = '0 moves';
+      if (moveListEl) moveListEl.textContent = EMPTY_MOVE_LIST;
+    }
+
+    controller.loadState(new CubeState(null, this.size));
+    const prefersReducedMotion = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      const targetState = new CubeState(null, this.size);
+      targetState.applyMoves(validation.moves);
+      controller.loadState(targetState);
+      this._updateUI();
+      return;
+    }
+
+    const baseSpeed = Number(this.speedSelect?.value || 1);
+    controller.setSpeed?.(Math.max(baseSpeed, 5));
+    this._updateUI();
+
+    controller.applyMoves(validation.moves, () => {
+      if (this.cubeController !== controller) return;
+      controller.setSpeed?.(baseSpeed);
+      this._updateUI();
+    });
     this._updateUI();
   }
 
@@ -607,6 +739,9 @@ class SolverPage {
     if (this.resetCubeBtn) {
       this.resetCubeBtn.disabled = !isInteractiveSize || isInteractiveBusy || isInteractiveSolved;
     }
+    if (this.applyScrambleBtn) {
+      this.applyScrambleBtn.disabled = !this.activeScramble || (this.cubeController?.isBusy() ?? false);
+    }
 
     const statusText = isInteractiveSize
       ? isInteractiveBusy
@@ -659,8 +794,19 @@ class SolverPage {
     this.cubeCanvas?.replaceChildren();
     this.cubeCanvas = null;
     this.sizeInputs = [];
+    if (this._copyFeedbackTimer) {
+      clearTimeout(this._copyFeedbackTimer);
+      this._copyFeedbackTimer = null;
+    }
+    this.activeScramble = null;
     this.scrambleBtn = null;
     this.resetCubeBtn = null;
+    this.scramblePanel = null;
+    this.scrambleTextEl = null;
+    this.regenerateScrambleBtn = null;
+    this.copyScrambleBtn = null;
+    this.applyScrambleBtn = null;
+    this.scrambleFeedbackEl = null;
     this.faceTurnsPanel = null;
     this.layerFieldset = null;
     this.layerOptions = null;

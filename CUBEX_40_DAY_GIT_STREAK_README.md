@@ -16,13 +16,13 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 9 / 80
-- Completed days: 4 / 40
-- Current day: 5 (verify against Git and checklist)
+- Completed tasks: 10 / 80
+- Completed days: 5 / 40
+- Current day: 6 (verify against Git and checklist)
 
 | Phase | Days | Tasks | Status |
 |---|---|---:|---|
-| Core engine | 1–5 | 10 | In progress |
+| Core engine | 1–5 | 10 | Completed |
 | Scanner | 6–13 | 16 | Pending |
 | Solver and validation | 14–19 | 12 | Pending |
 | Notation and patterns | 20–23 | 8 | Pending |
@@ -99,12 +99,12 @@ Daily log (2026-12-15): Implemented 4×4 3D rendering in CubeModel/CubeScene/Cub
   - Acceptance: Repeated size switching does not leak meshes.
   - Commit: `Implement 5×5 rendering`
 
-- [ ] **05.2 — Add size-specific scrambles**
+- [x] **05.2 — Add size-specific scrambles**
   - Implementation: Generate legal moves for each size and avoid immediate redundant turns.
   - Acceptance: Scrambles parse and execute on matching sizes.
   - Commit: `Add size-specific scrambles`
 
-Daily log: Pending — record date, commit hashes, tests, blockers and next step.
+Daily log (2026-12-16): Implemented live 5×5 3D rendering in CubeModel/CubeScene/CubeController/MoveNotation/SolverPage (commit `073cd02`, 98 shell cubies, 150 outward stickers, fixed/t/x-center roles, 3-inner and 4-wide modes, pixel ratio clamping, touch-action controls, preview branch eliminated, and route-exit cleanup) and added size-specific non-official random-move scrambles in ScrambleGenerator (per-size legal move pools, injectable PRNG, anti-redundancy rules, wide moves on 4×4/5×5, size-mismatch rejection) plus Regenerate/Copy/Apply controls in SolverPage. Verified 33 Node tests (5×5 geometry/turns, 400 seeded scrambles across sizes 2–5 with inverse restoration and mismatch rejection, copy/apply alignment), `npm run build`, and headless Chrome at 390, 768, and 1440 px (21 repeated switches at constant 2 geometries, all 4 sizes' scramble flows, Practice regression, 0 console errors). Limitations: real physical touch device not tested (headless Chrome emulation only); 4×4/5×5 auto-solver scheduled for Day 15. Next: Day 06.
 
 ### Phase: Scanner
 
