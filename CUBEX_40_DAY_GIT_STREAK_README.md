@@ -16,14 +16,14 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 10 / 80
+- Completed tasks: 11 / 80
 - Completed days: 5 / 40
 - Current day: 6 (verify against Git and checklist)
 
 | Phase | Days | Tasks | Status |
 |---|---|---:|---|
 | Core engine | 1–5 | 10 | Completed |
-| Scanner | 6–13 | 16 | Pending |
+| Scanner | 6–13 | 16 | In progress |
 | Solver and validation | 14–19 | 12 | Pending |
 | Notation and patterns | 20–23 | 8 | Pending |
 | Practice and analytics | 24–27 | 8 | Pending |
@@ -110,7 +110,7 @@ Daily log (2026-12-16): Implemented live 5×5 3D rendering in CubeModel/CubeScen
 
 #### Day 06
 
-- [ ] **06.1 — Implement camera access**
+- [x] **06.1 — Implement camera access**
   - Implementation: Use getUserMedia on secure contexts and stop tracks on exit.
   - Acceptance: Permission denial and unavailable camera handled.
   - Commit: `Implement camera access`

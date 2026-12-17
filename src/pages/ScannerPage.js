@@ -1,4 +1,4 @@
-import CameraManager from '../scanner/CameraManager.js';
+import CameraManager, { CAMERA_ERROR_CODES } from '../scanner/CameraManager.js';
 import FrameProcessor from '../scanner/FrameProcessor.js';
 import GridSampler from '../scanner/GridSampler.js';
 import ColorClassifier from '../scanner/ColorClassifier.js';
@@ -41,6 +41,7 @@ class ScannerPage {
 
     // Bound handler for cleanup
     this._boundResize  = () => this._syncOverlay();
+    this._boundPageHide = () => this.cameraManager.stop();
     this._destroyed    = false; // Navigation guard for async _startCamera()
   }
 
@@ -197,10 +198,12 @@ class ScannerPage {
   }
 
   mount() {
-    // Check camera support
-    if (!this.cameraManager.isSupported()) {
+    // Check secure context and browser camera support
+    const availability = this.cameraManager.getAvailability();
+    if (!availability.supported || !availability.secure) {
       this._setState('UNSUPPORTED');
-      this._showError('Your browser does not support camera access. Please use a modern browser or try Manual Input.');
+      const detail = availability.guidance ? `${availability.message} ${availability.guidance}` : availability.message;
+      this._showError(detail || 'Your browser does not support camera access.');
       return;
     }
 
@@ -234,6 +237,7 @@ class ScannerPage {
     });
 
     window.addEventListener('resize', this._boundResize);
+    window.addEventListener('pagehide', this._boundPageHide);
 
     // Auto-start if session was restored mid-scan
     if (restored && this.scanSession.currentFaceIndex > 0) {
@@ -263,15 +267,13 @@ class ScannerPage {
       this._setState('LIVE');
       this._updateProgress();
     } catch (err) {
-      if (this._destroyed) return; // page gone — don't touch the DOM
-      console.error('Camera start failed:', err);
-      // Provide a friendlier message; CameraManager now throws descriptive errors.
-      this._showError(err.message || `Camera error: ${err.message}`);
+      if (this._destroyed || err?.code === CAMERA_ERROR_CODES.ABORTED) return; // cancelled or page gone
+      this._showError(err.message || 'Unable to start camera.');
     }
   }
 
   _captureFrame() {
-    if (!this.frameProcessor || !this.gridSampler) return;
+    if (!this.cameraManager.isReady() || !this.frameProcessor || !this.gridSampler) return;
     this.frameProcessor.captureFrame();
     const rgbSamples = this.gridSampler.sample();
     this.capturedColors = ColorClassifier.classifyFace(rgbSamples);
@@ -447,14 +449,14 @@ class ScannerPage {
 
   destroy() {
     this._destroyed = true; // Prevents async _startCamera() from touching dead DOM
-    this.cameraManager.stop();
+    this.cameraManager.dispose();
     window.removeEventListener('resize', this._boundResize);
+    window.removeEventListener('pagehide', this._boundPageHide);
     if (this.offscreenCanvas) {
       this.offscreenCanvas = null;
     }
     this.frameProcessor = null;
     this.gridSampler    = null;
-    console.log('ScannerPage unmounted');
   }
 }
 
