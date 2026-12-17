@@ -7,6 +7,7 @@ import './styles/components.css';
 import './styles/animations.css';
 import './styles/responsive.css';
 import './styles/solver.css';
+import './styles/scanner.css';
 
 // Import App Coordinator
 import app from './core/App.js';

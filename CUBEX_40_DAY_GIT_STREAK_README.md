@@ -16,9 +16,9 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 11 / 80
-- Completed days: 5 / 40
-- Current day: 6 (verify against Git and checklist)
+- Completed tasks: 12 / 80
+- Completed days: 6 / 40
+- Current day: 7 (verify against Git and checklist)
 
 | Phase | Days | Tasks | Status |
 |---|---|---:|---|
@@ -115,12 +115,12 @@ Daily log (2026-12-16): Implemented live 5×5 3D rendering in CubeModel/CubeScen
   - Acceptance: Permission denial and unavailable camera handled.
   - Commit: `Implement camera access`
 
-- [ ] **06.2 — Build scanner interface**
+- [x] **06.2 — Build scanner interface**
   - Implementation: Add preview, size selection and capture controls.
   - Acceptance: Responsive preview and clear camera status.
   - Commit: `Build scanner interface`
 
-Daily log: Pending — record date, commit hashes, tests, blockers and next step.
+Daily log (2026-12-17): Refactored CameraManager into an explicit idle/requesting/ready/error/stopped lifecycle controller (commit `da5d56c`, rear-camera constraint fallbacks, post-permission device enumeration and switchDevice, typed errors for insecure-context/permission-denied/busy/missing/timeout, stopTracks on exit/replacement/stale responses, zero frame uploads/logging) and built ScannerPage + scanner.css Unslop workspace (2×2–5×5 size selector, reserved N×N 75% sampling overlay, status/guidance banner, start/stop/cancel/retry/device/mirror controls, portrait/landscape orientation tracking, capture-before-ready guards, >=44px touch targets, reduced-motion support, and manual entry route). Verified 38 Node tests on exact staged tree (39 on working tree), Vite build, and Chrome localhost (390/768/1440 px, reduced-motion, fake-stream capture/review/stop/denied states, plus local webcam switching between Yash's S23 Ultra Windows Virtual Camera and ACER HD User Facing 0408:403d at 1280×720 with auto-mirroring and 0 console errors). Limitations: physical phone browser camera test unavailable locally; N×N multi-size sampling arrives in Day 07. Next: Day 07.
 
 #### Day 07
 
