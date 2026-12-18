@@ -3,18 +3,24 @@ import FrameProcessor from '../scanner/FrameProcessor.js';
 import GridSampler from '../scanner/GridSampler.js';
 import ColorClassifier from '../scanner/ColorClassifier.js';
 import ScanSession from '../scanner/ScanSession.js';
+import {
+  DEFAULT_CELL_INSET,
+  DEFAULT_GRID_SIZE,
+  DEFAULT_REGION_SCALE,
+  DEFAULT_SCAN_REGION,
+  MAX_REGION_SCALE,
+  MIN_REGION_SCALE,
+  buildScanRegion,
+  computeNormalizedGrid,
+  computeStickerGrid,
+  normalizeGridSize
+} from '../scanner/StickerGridMapper.js';
 import storageManager from '../storage/StorageManager.js';
 import router from '../core/Router.js';
 import { SCAN_ORDER, SUPPORTED_CUBE_SIZES } from '../utils/constants.js';
 
-const DEFAULT_CUBE_SIZE = 3;
-
-export const SCANNER_DEFAULT_REGION = Object.freeze({
-  x: 0.125,
-  y: 0.125,
-  width: 0.75,
-  height: 0.75
-});
+export const SCANNER_DEFAULT_REGION = DEFAULT_SCAN_REGION;
+const DEFAULT_FALLBACK_VIEWPORT_PX = 400;
 
 const COLOR_HEX_MAP = Object.freeze({
   W: '#ffffff',
@@ -78,53 +84,31 @@ const SCANNER_ICONS = Object.freeze({
  * @returns {number}
  */
 export function normalizeScannerSize(size) {
-  const numeric = Number(size);
-  return SUPPORTED_CUBE_SIZES.includes(numeric) ? numeric : DEFAULT_CUBE_SIZE;
+  return normalizeGridSize(size);
 }
 
 /**
- * Compute normalized [0..1] grid cell coordinates reserved inside the centered
- * capture region for downstream N×N color sampling (Day 07).
+ * Compute normalized [0..1] grid cell coordinates reserved inside the active
+ * capture region for downstream N×N color sampling.
  * @param {number} [size=3]
- * @param {{ x?: number, y?: number, width?: number, height?: number }} [region]
- * @returns {{ size: number, cellCount: number, region: { x: number, y: number, width: number, height: number }, cells: Array<{ index: number, row: number, col: number, x: number, y: number, width: number, height: number, isCenter: boolean }> }}
+ * @param {{ x?: number, y?: number, width?: number, height?: number, scale?: number, offsetX?: number, offsetY?: number }} [region]
+ * @returns {{ size: number, cellCount: number, region: { x: number, y: number, width: number, height: number }, inset: number, cells: Array<object> }}
  */
-export function getReservedOverlaySpec(size = DEFAULT_CUBE_SIZE, region = SCANNER_DEFAULT_REGION) {
-  const safeSize = normalizeScannerSize(size);
-  const safeRegion = {
-    x: Number(region?.x ?? SCANNER_DEFAULT_REGION.x),
-    y: Number(region?.y ?? SCANNER_DEFAULT_REGION.y),
-    width: Number(region?.width ?? SCANNER_DEFAULT_REGION.width),
-    height: Number(region?.height ?? SCANNER_DEFAULT_REGION.height)
-  };
-  const cellW = safeRegion.width / safeSize;
-  const cellH = safeRegion.height / safeSize;
-  const hasFixedCenter = safeSize % 2 === 1;
-  const centerIdx = Math.floor((safeSize * safeSize) / 2);
-  const cells = [];
-
-  for (let row = 0; row < safeSize; row++) {
-    for (let col = 0; col < safeSize; col++) {
-      const index = row * safeSize + col;
-      cells.push({
-        index,
-        row,
-        col,
-        x: safeRegion.x + col * cellW,
-        y: safeRegion.y + row * cellH,
-        width: cellW,
-        height: cellH,
-        isCenter: hasFixedCenter && index === centerIdx
-      });
-    }
-  }
-
+export function getReservedOverlaySpec(size = DEFAULT_GRID_SIZE, region = SCANNER_DEFAULT_REGION) {
+  const normalized = computeNormalizedGrid(size, region, DEFAULT_CELL_INSET);
   return {
-    size: safeSize,
-    cellCount: safeSize * safeSize,
-    region: safeRegion,
-    cells
+    size: normalized.size,
+    cellCount: normalized.cellCount,
+    region: normalized.region,
+    inset: normalized.inset,
+    cells: normalized.cells
   };
+}
+
+function formatRegionAttr(region) {
+  return [region.x, region.y, region.width, region.height]
+    .map((n) => String(Number(n.toFixed(4))))
+    .join(',');
 }
 
 class ScannerPage {
@@ -143,11 +127,14 @@ class ScannerPage {
     // UI and lifecycle state
     // States: IDLE | REQUESTING | LIVE | CAPTURED | STOPPED | ERROR | UNSUPPORTED
     this.state = 'IDLE';
-    this.cubeSize = DEFAULT_CUBE_SIZE;
+    this.cubeSize = DEFAULT_GRID_SIZE;
     this.mirrorPreview = false;
     this._mirrorUserOverridden = false;
+    this.scanRegion = buildScanRegion({ scale: DEFAULT_REGION_SCALE });
+    this.debugOverlay = false;
+    this.currentGridSpec = null;
 
-    // Current captured face data (3×3)
+    // Current captured face data
     this.capturedColors = null;
     this.correctionIndex = null;
 
@@ -168,7 +155,9 @@ class ScannerPage {
       </label>
     `).join('');
 
-    const spec = getReservedOverlaySpec(this.cubeSize);
+    const spec = getReservedOverlaySpec(this.cubeSize, this.scanRegion);
+    const regionAttr = formatRegionAttr(spec.region);
+    const regionPercent = Math.round(this.scanRegion.scale * 100);
 
     return `
       <div class="scanner-workspace" id="scanner-workspace" data-viewport-orientation="landscape">
@@ -186,51 +175,6 @@ class ScannerPage {
           </fieldset>
           <p id="scanner-size-note" class="scanner-size-note" hidden></p>
         </header>
-
-        <section class="scanner-controls" aria-label="Scanner controls">
-          <div class="scanner-panel">
-            <div class="scanner-status-row">
-              <div class="scanner-status-indicator">
-                <span id="scanner-status-dot" class="scanner-status-dot" data-state="idle" aria-hidden="true"></span>
-                <p id="scanner-status-text" role="status" aria-live="polite">Camera idle</p>
-              </div>
-              <span id="scan-region-tag" class="scanner-region-tag">${spec.size}×${spec.size} · ${spec.cellCount} cells</span>
-            </div>
-
-            <div class="scanner-actions-grid">
-              <button id="start-btn" type="button" class="scanner-primary-btn">
-                ${SCANNER_ICONS.camera}
-                <span>Start camera</span>
-              </button>
-              <button id="stop-btn" type="button" hidden>
-                ${SCANNER_ICONS.stop}
-                <span>Stop camera</span>
-              </button>
-              <button id="capture-btn" type="button" class="scanner-primary-btn" disabled hidden>
-                ${SCANNER_ICONS.camera}
-                <span>Capture face</span>
-              </button>
-              <button id="back-btn" type="button" hidden>
-                ${SCANNER_ICONS.back}
-                <span>Previous face</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="scanner-panel scanner-control-group">
-            <h3>Camera settings</h3>
-            <div class="scanner-field">
-              <label for="camera-device-select">Video source</label>
-              <select id="camera-device-select" disabled>
-                <option value="">Start camera to list devices</option>
-              </select>
-            </div>
-            <button id="mirror-toggle-btn" type="button" class="scanner-toggle-btn" aria-pressed="false">
-              ${SCANNER_ICONS.mirror}
-              <span>Mirror preview</span>
-            </button>
-          </div>
-        </section>
 
         <section class="scanner-stage" aria-label="Camera viewfinder">
           <div id="scanner-progress-wrap" class="scanner-progress-wrap" hidden>
@@ -277,26 +221,29 @@ class ScannerPage {
             </div>
           </div>
 
-          <div id="state-live" style="width: 100%; display: flex; justify-content: center;" hidden>
+          <div id="state-live" class="scanner-live-wrap" hidden>
             <div id="video-container"
                  class="scanner-viewport"
                  data-live="false"
                  data-mirrored="false"
+                 data-debug="false"
                  data-video-orientation="square"
-                 data-region="0.125,0.125,0.75,0.75">
+                 data-region="${regionAttr}">
               <video id="scanner-video" class="scanner-video" autoplay playsinline muted></video>
+              <div class="scanner-center-guide" aria-hidden="true"></div>
               <div id="scan-grid-overlay"
                    class="scanner-grid-overlay"
                    data-size="${spec.size}"
                    data-cell-count="${spec.cellCount}"
-                   data-region="0.125,0.125,0.75,0.75"
-                   style="grid-template-columns: repeat(${spec.size}, minmax(0, 1fr)); grid-template-rows: repeat(${spec.size}, minmax(0, 1fr));">
+                   data-region="${regionAttr}"
+                   style="left: ${(spec.region.x * 100).toFixed(2)}%; top: ${(spec.region.y * 100).toFixed(2)}%; width: ${(spec.region.width * 100).toFixed(2)}%; height: ${(spec.region.height * 100).toFixed(2)}%; grid-template-columns: repeat(${spec.size}, minmax(0, 1fr)); grid-template-rows: repeat(${spec.size}, minmax(0, 1fr));">
                 ${this._renderOverlayCellsMarkup(spec)}
               </div>
-              <div class="scanner-bracket scanner-bracket-tl" aria-hidden="true"></div>
-              <div class="scanner-bracket scanner-bracket-tr" aria-hidden="true"></div>
-              <div class="scanner-bracket scanner-bracket-bl" aria-hidden="true"></div>
-              <div class="scanner-bracket scanner-bracket-br" aria-hidden="true"></div>
+              <div id="scan-bracket-tl" class="scanner-bracket scanner-bracket-tl" aria-hidden="true"></div>
+              <div id="scan-bracket-tr" class="scanner-bracket scanner-bracket-tr" aria-hidden="true"></div>
+              <div id="scan-bracket-bl" class="scanner-bracket scanner-bracket-bl" aria-hidden="true"></div>
+              <div id="scan-bracket-br" class="scanner-bracket scanner-bracket-br" aria-hidden="true"></div>
+              <div id="scan-debug-readout" class="scanner-debug-readout" hidden></div>
             </div>
           </div>
 
@@ -344,17 +291,88 @@ class ScannerPage {
             </div>
           </div>
         </section>
+
+        <section class="scanner-controls" aria-label="Scanner controls">
+          <div class="scanner-panel">
+            <div class="scanner-status-row">
+              <div class="scanner-status-indicator">
+                <span id="scanner-status-dot" class="scanner-status-dot" data-state="idle" aria-hidden="true"></span>
+                <p id="scanner-status-text" role="status" aria-live="polite">Camera idle</p>
+              </div>
+              <span id="scan-region-tag" class="scanner-region-tag">${spec.size}×${spec.size} · ${spec.cellCount} cells</span>
+            </div>
+
+            <div class="scanner-actions-grid">
+              <button id="start-btn" type="button" class="scanner-primary-btn">
+                ${SCANNER_ICONS.camera}
+                <span>Start camera</span>
+              </button>
+              <button id="stop-btn" type="button" hidden>
+                ${SCANNER_ICONS.stop}
+                <span>Stop camera</span>
+              </button>
+              <button id="capture-btn" type="button" class="scanner-primary-btn" disabled hidden>
+                ${SCANNER_ICONS.camera}
+                <span>Capture face</span>
+              </button>
+              <button id="back-btn" type="button" hidden>
+                ${SCANNER_ICONS.back}
+                <span>Previous face</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="scanner-panel scanner-control-group">
+            <h3>Camera settings</h3>
+            <div class="scanner-field">
+              <label for="camera-device-select">Video source</label>
+              <select id="camera-device-select" disabled>
+                <option value="">Start camera to list devices</option>
+              </select>
+            </div>
+            <div class="scanner-field">
+              <div class="scanner-range-header">
+                <label for="scan-region-scale">Scan area</label>
+                <span id="scan-region-scale-value" class="scanner-range-value">${regionPercent}%</span>
+              </div>
+              <div class="scanner-range-row">
+                <input id="scan-region-scale"
+                       class="scanner-range"
+                       type="range"
+                       min="${Math.round(MIN_REGION_SCALE * 100)}"
+                       max="${Math.round(MAX_REGION_SCALE * 100)}"
+                       step="1"
+                       value="${regionPercent}">
+                <button id="scan-region-reset-btn" type="button" class="scanner-compact-btn">Reset</button>
+              </div>
+            </div>
+            <div class="scanner-toggle-row">
+              <button id="mirror-toggle-btn" type="button" class="scanner-toggle-btn" aria-pressed="false">
+                ${SCANNER_ICONS.mirror}
+                <span>Mirror preview</span>
+              </button>
+              <button id="debug-overlay-toggle-btn" type="button" class="scanner-toggle-btn" aria-pressed="false">
+                ${SCANNER_ICONS.grid}
+                <span>Grid debug</span>
+              </button>
+            </div>
+          </div>
+        </section>
       </div>
     `;
   }
 
   _renderOverlayCellsMarkup(spec) {
+    const insetPct = (spec.inset * 100).toFixed(2);
     return spec.cells.map((cell) => `
       <div class="scanner-grid-cell${cell.isCenter ? ' is-center' : ''}"
            data-index="${cell.index}"
            data-row="${cell.row}"
            data-col="${cell.col}"
-           data-region="${cell.x.toFixed(4)},${cell.y.toFixed(4)},${cell.width.toFixed(4)},${cell.height.toFixed(4)}"></div>
+           data-region="${formatRegionAttr(cell)}">
+        <span class="scanner-sample-window" style="inset: ${insetPct}%;" aria-hidden="true"></span>
+        <span class="scanner-cell-debug-index" aria-hidden="true">${cell.index}</span>
+      </div>
     `).join('');
   }
 
@@ -384,6 +402,10 @@ class ScannerPage {
     const confirmBtn = document.getElementById('confirm-btn');
     const deviceSelect = document.getElementById('camera-device-select');
     const mirrorBtn = document.getElementById('mirror-toggle-btn');
+    const debugBtn = document.getElementById('debug-overlay-toggle-btn');
+    const regionScaleInput = document.getElementById('scan-region-scale');
+    const regionResetBtn = document.getElementById('scan-region-reset-btn');
+    const videoEl = document.getElementById('scanner-video');
 
     startBtn?.addEventListener('click', () => this._startCamera(), { signal });
     stopBtn?.addEventListener('click', () => this._stopCamera(), { signal });
@@ -394,7 +416,12 @@ class ScannerPage {
     rescanBtn?.addEventListener('click', () => this._rescan(), { signal });
     confirmBtn?.addEventListener('click', () => this._confirmFace(), { signal });
     mirrorBtn?.addEventListener('click', () => this._toggleMirror(), { signal });
+    debugBtn?.addEventListener('click', () => this._toggleDebugOverlay(), { signal });
+    regionScaleInput?.addEventListener('input', (ev) => this._setScanRegionScale(Number(ev.target.value) / 100), { signal });
+    regionResetBtn?.addEventListener('click', () => this._resetScanRegion(), { signal });
     deviceSelect?.addEventListener('change', (ev) => this._switchDevice(ev.target.value), { signal });
+    videoEl?.addEventListener('loadedmetadata', () => this._syncViewportOrientation(), { signal });
+    videoEl?.addEventListener('resize', () => this._syncViewportOrientation(), { signal });
 
     document.querySelectorAll('.preview-sticker').forEach((el) => {
       el.addEventListener('click', () => this._selectStickerForCorrection(parseInt(el.dataset.index, 10)), { signal });
@@ -405,10 +432,13 @@ class ScannerPage {
 
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', () => this._syncViewportOrientation(), { signal });
+      window.addEventListener('orientationchange', () => this._syncViewportOrientation(), { signal });
+      window.screen?.orientation?.addEventListener?.('change', () => this._syncViewportOrientation(), { signal });
       window.addEventListener('pagehide', () => this.cameraManager.stop(), { signal });
     }
 
     this._syncSizeUI();
+    this._syncDebugUI();
     this._syncViewportOrientation();
 
     const availability = this.cameraManager.getAvailability();
@@ -479,6 +509,30 @@ class ScannerPage {
     this._mirrorUserOverridden = true;
     this.mirrorPreview = !this.mirrorPreview;
     this._syncMirrorUI();
+    this._recomputeGridMapping();
+  }
+
+  _toggleDebugOverlay() {
+    this.debugOverlay = !this.debugOverlay;
+    this._syncDebugUI();
+    this._recomputeGridMapping();
+  }
+
+  _setScanRegionScale(scale) {
+    if (!Number.isFinite(scale)) return;
+    this.scanRegion = buildScanRegion({ scale });
+    this._syncSizeUI();
+    this._recomputeGridMapping();
+  }
+
+  _resetScanRegion() {
+    this.scanRegion = buildScanRegion({ scale: DEFAULT_REGION_SCALE });
+    this._syncSizeUI();
+    this._recomputeGridMapping();
+  }
+
+  getGridSpec() {
+    return this.currentGridSpec;
   }
 
   _switchSize(nextSize) {
@@ -532,7 +586,7 @@ class ScannerPage {
    * @returns {boolean}
    */
   canCapture() {
-    if (this.cubeSize !== DEFAULT_CUBE_SIZE) return false;
+    if (this.cubeSize !== DEFAULT_GRID_SIZE) return false;
     if (!this.cameraManager.isReady() || !this.frameProcessor || !this.gridSampler) return false;
     if (typeof document !== 'undefined') {
       const videoEl = document.getElementById('scanner-video');
@@ -678,29 +732,119 @@ class ScannerPage {
     }
   }
 
+  _syncDebugUI() {
+    const container = document.getElementById('video-container');
+    const btn = document.getElementById('debug-overlay-toggle-btn');
+    const readout = document.getElementById('scan-debug-readout');
+
+    if (container) {
+      container.dataset.debug = this.debugOverlay ? 'true' : 'false';
+    }
+    if (btn) {
+      btn.setAttribute('aria-pressed', this.debugOverlay ? 'true' : 'false');
+    }
+    if (readout) {
+      readout.hidden = !this.debugOverlay;
+    }
+  }
+
   _syncSizeUI() {
-    const spec = getReservedOverlaySpec(this.cubeSize);
+    const spec = getReservedOverlaySpec(this.cubeSize, this.scanRegion);
+    const regionAttr = formatRegionAttr(spec.region);
+    const regionPercent = Math.round(this.scanRegion.scale * 100);
     const regionTag = document.getElementById('scan-region-tag');
     const sizeNote = document.getElementById('scanner-size-note');
     const overlay = document.getElementById('scan-grid-overlay');
+    const container = document.getElementById('video-container');
+    const rangeInput = document.getElementById('scan-region-scale');
+    const rangeValue = document.getElementById('scan-region-scale-value');
 
     if (regionTag) {
       regionTag.textContent = `${spec.size}×${spec.size} · ${spec.cellCount} cells`;
     }
     if (sizeNote) {
-      const showNote = spec.size !== DEFAULT_CUBE_SIZE;
+      const showNote = spec.size !== DEFAULT_GRID_SIZE;
       sizeNote.hidden = !showNote;
       sizeNote.textContent = showNote
-        ? `${spec.size}×${spec.size} alignment overlay reserved; multi-size color extraction begins in Day 07.`
+        ? `${spec.size}×${spec.size} sampling grid active; capture is currently enabled for 3×3.`
         : '';
+    }
+    if (rangeInput) {
+      rangeInput.value = String(regionPercent);
+    }
+    if (rangeValue) {
+      rangeValue.textContent = `${regionPercent}%`;
+    }
+    if (container) {
+      container.dataset.region = regionAttr;
     }
     if (overlay) {
       overlay.dataset.size = String(spec.size);
       overlay.dataset.cellCount = String(spec.cellCount);
+      overlay.dataset.region = regionAttr;
+      overlay.style.left = `${(spec.region.x * 100).toFixed(2)}%`;
+      overlay.style.top = `${(spec.region.y * 100).toFixed(2)}%`;
+      overlay.style.width = `${(spec.region.width * 100).toFixed(2)}%`;
+      overlay.style.height = `${(spec.region.height * 100).toFixed(2)}%`;
       overlay.style.gridTemplateColumns = `repeat(${spec.size}, minmax(0, 1fr))`;
       overlay.style.gridTemplateRows = `repeat(${spec.size}, minmax(0, 1fr))`;
       overlay.innerHTML = this._renderOverlayCellsMarkup(spec);
     }
+    this._syncBracketsUI(spec.region);
+    this._recomputeGridMapping();
+  }
+
+  _syncBracketsUI(region) {
+    const pad = 0.025;
+    const leftPct = `${(Math.max(0.01, region.x - pad) * 100).toFixed(2)}%`;
+    const topPct = `${(Math.max(0.01, region.y - pad) * 100).toFixed(2)}%`;
+    const rightPct = `${(Math.max(0.01, 1 - (region.x + region.width) - pad) * 100).toFixed(2)}%`;
+    const bottomPct = `${(Math.max(0.01, 1 - (region.y + region.height) - pad) * 100).toFixed(2)}%`;
+
+    const tl = document.getElementById('scan-bracket-tl');
+    const tr = document.getElementById('scan-bracket-tr');
+    const bl = document.getElementById('scan-bracket-bl');
+    const br = document.getElementById('scan-bracket-br');
+
+    if (tl) { tl.style.top = topPct; tl.style.left = leftPct; }
+    if (tr) { tr.style.top = topPct; tr.style.right = rightPct; }
+    if (bl) { bl.style.bottom = bottomPct; bl.style.left = leftPct; }
+    if (br) { br.style.bottom = bottomPct; br.style.right = rightPct; }
+  }
+
+  _recomputeGridMapping() {
+    if (typeof document === 'undefined') return null;
+    const container = document.getElementById('video-container');
+    const video = document.getElementById('scanner-video');
+    const sourceWidth = Number(video?.videoWidth) || 0;
+    const sourceHeight = Number(video?.videoHeight) || 0;
+    const viewportWidth = Number(container?.clientWidth) || DEFAULT_FALLBACK_VIEWPORT_PX;
+    const viewportHeight = Number(container?.clientHeight) || DEFAULT_FALLBACK_VIEWPORT_PX;
+
+    this.currentGridSpec = computeStickerGrid({
+      size: this.cubeSize,
+      sourceWidth,
+      sourceHeight,
+      viewportWidth,
+      viewportHeight,
+      fit: 'cover',
+      mirrored: this.mirrorPreview,
+      region: this.scanRegion,
+      inset: DEFAULT_CELL_INSET
+    });
+
+    const readout = document.getElementById('scan-debug-readout');
+    if (readout) {
+      if (this.currentGridSpec.valid) {
+        const crop = this.currentGridSpec.transform.visibleSource;
+        const mirrorLabel = this.mirrorPreview ? 'mirrored' : 'normal';
+        readout.textContent = `${sourceWidth}×${sourceHeight} · crop ${Math.round(crop.width)}×${Math.round(crop.height)} · ${mirrorLabel} · inset ${Math.round(DEFAULT_CELL_INSET * 100)}%`;
+      } else {
+        readout.textContent = `${this.cubeSize}×${this.cubeSize} (${this.cubeSize * this.cubeSize} cells) · waiting for video frame`;
+      }
+    }
+
+    return this.currentGridSpec;
   }
 
   _syncViewportOrientation() {
@@ -717,6 +861,7 @@ class ScannerPage {
       else if (video.videoWidth > video.videoHeight) container.dataset.videoOrientation = 'landscape';
       else container.dataset.videoOrientation = 'square';
     }
+    this._recomputeGridMapping();
   }
 
   _syncControls() {

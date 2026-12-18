@@ -91,7 +91,11 @@ function createDomHarness() {
     ['capture-btn', 'button'],
     ['back-btn', 'button'],
     ['camera-device-select', 'select'],
+    ['scan-region-scale', 'input'],
+    ['scan-region-scale-value', 'span'],
+    ['scan-region-reset-btn', 'button'],
     ['mirror-toggle-btn', 'button'],
+    ['debug-overlay-toggle-btn', 'button'],
     ['scanner-progress-wrap', 'div'],
     ['progress-label', 'span'],
     ['face-swatch-dot', 'span'],
@@ -111,6 +115,11 @@ function createDomHarness() {
     ['video-container', 'div'],
     ['scanner-video', 'video'],
     ['scan-grid-overlay', 'div'],
+    ['scan-bracket-tl', 'div'],
+    ['scan-bracket-tr', 'div'],
+    ['scan-bracket-bl', 'div'],
+    ['scan-bracket-br', 'div'],
+    ['scan-debug-readout', 'div'],
     ['state-captured', 'div'],
     ['preview-grid', 'div'],
     ['correction-palette', 'div'],
@@ -278,10 +287,26 @@ test('ScannerPage renders size controls, mirror toggle, device switcher, status 
   assert.equal(dom.elements.get('scanner-video').classList.contains('is-mirrored'), true);
   assert.equal(dom.elements.get('video-container').dataset.videoOrientation, 'landscape');
 
-  // Manual mirror toggle overrides cleanly
+  // Manual mirror toggle overrides cleanly and updates mapped grid coordinates
   page._toggleMirror();
   assert.equal(page.mirrorPreview, false);
   assert.equal(dom.elements.get('mirror-toggle-btn').getAttribute('aria-pressed'), 'false');
+  assert.equal(page.getGridSpec().mirrored, false);
+
+  // Adjustable scan region slider and reset update overlay bounds and grid spec
+  page._setScanRegionScale(0.6);
+  assert.equal(dom.elements.get('scan-region-scale-value').textContent, '60%');
+  assert.equal(page.getGridSpec().region.width, 0.6);
+  assert.ok(dom.elements.get('scan-debug-readout').textContent.includes('1280×720'));
+
+  page._toggleDebugOverlay();
+  assert.equal(dom.elements.get('video-container').dataset.debug, 'true');
+  assert.equal(dom.elements.get('debug-overlay-toggle-btn').getAttribute('aria-pressed'), 'true');
+  assert.equal(dom.elements.get('scan-debug-readout').hidden, false);
+
+  page._resetScanRegion();
+  assert.equal(dom.elements.get('scan-region-scale-value').textContent, '75%');
+  assert.equal(page.getGridSpec().region.width, 0.75);
 
   // Mid-scan size switch cancel restores radio focus cleanly
   page.scanSession.setFace('F', Array(9).fill('G'));

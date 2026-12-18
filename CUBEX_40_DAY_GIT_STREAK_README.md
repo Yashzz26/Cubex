@@ -16,7 +16,7 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 12 / 80
+- Completed tasks: 13 / 80
 - Completed days: 6 / 40
 - Current day: 7 (verify against Git and checklist)
 
@@ -124,7 +124,7 @@ Daily log (2026-12-17): Refactored CameraManager into an explicit idle/requestin
 
 #### Day 07
 
-- [ ] **07.1 — Build dynamic sticker grid**
+- [x] **07.1 — Build dynamic sticker grid**
   - Implementation: Map N×N sample regions to camera preview.
   - Acceptance: Correct number of regions for each size.
   - Commit: `Build dynamic sticker grid`
