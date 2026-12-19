@@ -16,9 +16,9 @@ All four sizes (2×2, 3×3, 4×4, 5×5) target rendering, moves, scrambles, prac
 Inspect repository and git status first; preserve unrelated changes. Read the actual package scripts and run relevant tests, lint and production build where available. Add focused tests for each task; manually verify visual changes. Update task checkbox and progress log only after verification, stage only relevant changes, commit using the specified message (no feat/chore prefixes). Never push, deploy, install untrusted dependencies or expose credentials without appropriate authorization. Do not create empty commits. If blocked, report the blocker and stop rather than skipping dependencies.
 
 ## Progress tracker
-- Completed tasks: 13 / 80
-- Completed days: 6 / 40
-- Current day: 7 (verify against Git and checklist)
+- Completed tasks: 14 / 80
+- Completed days: 7 / 40
+- Current day: 8 (verify against Git and checklist)
 
 | Phase | Days | Tasks | Status |
 |---|---|---:|---|
@@ -129,12 +129,12 @@ Daily log (2026-12-17): Refactored CameraManager into an explicit idle/requestin
   - Acceptance: Correct number of regions for each size.
   - Commit: `Build dynamic sticker grid`
 
-- [ ] **07.2 — Implement color extraction**
+- [x] **07.2 — Implement color extraction**
   - Implementation: Sample central pixels using robust median and exclude glare.
   - Acceptance: Fixture images yield expected samples.
   - Commit: `Implement color extraction`
 
-Daily log: Pending — record date, commit hashes, tests, blockers and next step.
+Daily log (2026-12-19): Completed Day 07 in two commits — Task 07.1 `9084a87` (`Build dynamic sticker grid`: pure `StickerGridMapper` supporting 2×2–5×5 cells, object-fit cover/contain/fill crops, horizontal mirror transform, bounded adjustable scan region, 18% inset sampling windows, alignment guides, debug overlay toggle, resize/orientation/metadata recomputation, and Unslop fixes) and Task 07.2 (`Implement color extraction`: reusable canvas/`ImageData` buffer + throttling + zero per-frame allocations in `FrameProcessor`, pure `extractRegionSample` and `sampleGridFromFrame` with robust channel-wise median, glare/shadow/insufficient-sample rejection, RGB + quality metadata, synthetic labeled fixtures for 2×2–5×5, and multi-size capture/review UI in `ScannerPage` with rejected-cell confirm guard). Verified `node --test` (48/48 pass on working tree), benchmark `5×5 @ 1280×720` = `0.1152 ms/frame` over 200 frames on 13th Gen Intel Core i7-13620H (Node v22.23.4), `npm run build` pass, and Chrome localhost checks at 390/768/1440 px (0 app console errors/warnings, >=44px targets, no overflow, balanced desktop columns, zero vertical shift on size toggle, scan slider/reset/debug verified). Limitations: physical phone browser camera stream test unavailable locally; perceptual CIELAB color classification and confidence scoring arrive in Day 08; solver handoff remains 3×3-only. Next: Day 08.
 
 #### Day 08
 

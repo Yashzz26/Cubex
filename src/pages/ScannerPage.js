@@ -1,6 +1,6 @@
 import CameraManager, { CAMERA_ERROR_CODES, CAMERA_STATES } from '../scanner/CameraManager.js';
 import FrameProcessor from '../scanner/FrameProcessor.js';
-import GridSampler from '../scanner/GridSampler.js';
+import GridSampler, { summarizeSampleQuality } from '../scanner/GridSampler.js';
 import ColorClassifier from '../scanner/ColorClassifier.js';
 import ScanSession from '../scanner/ScanSession.js';
 import {
@@ -136,6 +136,7 @@ class ScannerPage {
 
     // Current captured face data
     this.capturedColors = null;
+    this.capturedSamples = null;
     this.correctionIndex = null;
 
     // Lifecycle cleanup guards
@@ -251,16 +252,11 @@ class ScannerPage {
             <div class="scanner-captured-header">
               <h3>Review detected face</h3>
               <p class="scanner-state-copy">Select any sticker cell to correct its color before confirming</p>
+              <p id="sample-quality-summary" class="scanner-quality-summary" role="status" aria-live="polite" hidden></p>
             </div>
 
-            <div id="preview-grid" class="scanner-preview-grid" role="group" aria-label="Detected 3×3 stickers">
-              ${Array(9).fill(0).map((_, i) => `
-                <button type="button"
-                        class="preview-sticker"
-                        data-index="${i}"
-                        id="preview-sticker-${i}"
-                        aria-label="Sticker ${i + 1}"></button>
-              `).join('')}
+            <div id="preview-grid" class="scanner-preview-grid" role="group" aria-label="Detected ${this.cubeSize}×${this.cubeSize} stickers" data-size="${this.cubeSize}">
+              ${this._renderPreviewCellsMarkup(this.cubeSize)}
             </div>
 
             <div id="correction-palette" class="scanner-correction-palette" hidden>
@@ -362,6 +358,24 @@ class ScannerPage {
     `;
   }
 
+  _renderPreviewCellsMarkup(size) {
+    const count = size * size;
+    return Array.from({ length: count }, (_, i) => `
+      <button type="button"
+              class="preview-sticker"
+              data-index="${i}"
+              id="preview-sticker-${i}"
+              aria-label="Sticker ${i + 1}"></button>
+    `).join('');
+  }
+
+  _bindPreviewCellListeners() {
+    const { signal } = this._abortController || {};
+    document.querySelectorAll('.preview-sticker').forEach((el) => {
+      el.addEventListener('click', () => this._selectStickerForCorrection(parseInt(el.dataset.index, 10)), signal ? { signal } : undefined);
+    });
+  }
+
   _renderOverlayCellsMarkup(spec) {
     const insetPct = (spec.inset * 100).toFixed(2);
     return spec.cells.map((cell) => `
@@ -423,9 +437,7 @@ class ScannerPage {
     videoEl?.addEventListener('loadedmetadata', () => this._syncViewportOrientation(), { signal });
     videoEl?.addEventListener('resize', () => this._syncViewportOrientation(), { signal });
 
-    document.querySelectorAll('.preview-sticker').forEach((el) => {
-      el.addEventListener('click', () => this._selectStickerForCorrection(parseInt(el.dataset.index, 10)), { signal });
-    });
+    this._bindPreviewCellListeners();
     document.querySelectorAll('.correction-swatch').forEach((el) => {
       el.addEventListener('click', () => this._applyCorrection(el.dataset.color), { signal });
     });
@@ -491,6 +503,7 @@ class ScannerPage {
 
   _stopCamera() {
     this.capturedColors = null;
+    this.capturedSamples = null;
     this.correctionIndex = null;
     this.cameraManager.stop();
     if (this._destroyed) return;
@@ -553,6 +566,7 @@ class ScannerPage {
       }
       this.scanSession.reset();
       this.capturedColors = null;
+      this.capturedSamples = null;
       this.correctionIndex = null;
       if (this.state === 'CAPTURED' && this.cameraManager.isReady()) {
         this._setState('LIVE');
@@ -573,20 +587,43 @@ class ScannerPage {
 
   _captureFrame() {
     if (!this.canCapture()) return;
-    this.frameProcessor.captureFrame();
-    const rgbSamples = this.gridSampler.sample();
-    this.capturedColors = ColorClassifier.classifyFace(rgbSamples);
+    const frameStatus = this.frameProcessor.captureFrame({ force: true });
+    if (!frameStatus || frameStatus.ok === false) {
+      const statusText = document.getElementById('scanner-status-text');
+      if (statusText) {
+        statusText.textContent = frameStatus?.reason === 'zero_size_frame'
+          ? 'Waiting for video frame'
+          : 'Unable to read camera frame';
+      }
+      return;
+    }
+
+    const gridSpec = this._recomputeGridMapping();
+    const samples = typeof this.gridSampler.sampleWithMetadata === 'function'
+      ? this.gridSampler.sampleWithMetadata({
+          gridSpec,
+          size: this.cubeSize,
+          mirrored: this.mirrorPreview,
+          region: this.scanRegion
+        })
+      : this.gridSampler.sample();
+
+    this.capturedSamples = samples;
+    this.capturedColors = samples.map((sample) => {
+      if (sample && sample.valid === false) return '?';
+      return ColorClassifier.classify(sample.r, sample.g, sample.b);
+    });
+
     this._setState('CAPTURED');
-    this._renderPreviewGrid(this.capturedColors);
+    this._renderPreviewGrid(this.capturedColors, this.capturedSamples);
   }
 
   /**
-   * Capture requires active READY stream, non-zero video metadata (when mounted),
-   * and 3×3 size (multi-size sampling lands in Day 07).
+   * Capture requires active READY stream and non-zero video metadata (when mounted).
+   * Supports all four sizes (2×2, 3×3, 4×4, 5×5) via StickerGridMapper + robust median extraction.
    * @returns {boolean}
    */
   canCapture() {
-    if (this.cubeSize !== DEFAULT_GRID_SIZE) return false;
     if (!this.cameraManager.isReady() || !this.frameProcessor || !this.gridSampler) return false;
     if (typeof document !== 'undefined') {
       const videoEl = document.getElementById('scanner-video');
@@ -597,6 +634,7 @@ class ScannerPage {
 
   _rescan() {
     this.capturedColors = null;
+    this.capturedSamples = null;
     this.correctionIndex = null;
     this._setState(this.cameraManager.isReady() ? 'LIVE' : 'IDLE');
   }
@@ -604,10 +642,12 @@ class ScannerPage {
   _confirmFace() {
     const faceCode = this.scanSession.getCurrentFace();
     if (!faceCode || !this.capturedColors) return;
+    if (this.capturedColors.includes('?')) return;
 
     this.scanSession.setFace(faceCode, this.capturedColors);
     this.scanSession.advance();
     this.capturedColors = null;
+    this.capturedSamples = null;
     this.correctionIndex = null;
 
     if (this.scanSession.isComplete()) {
@@ -621,17 +661,28 @@ class ScannerPage {
   _goBack() {
     this.scanSession.goBack();
     this.capturedColors = null;
+    this.capturedSamples = null;
     this.correctionIndex = null;
     this._setState(this.cameraManager.isReady() ? 'LIVE' : 'IDLE');
     this._updateProgress();
   }
 
   _complete() {
+    const size = this.cubeSize;
     this.cameraManager.stop();
-    const stateJSON = this.scanSession.toManualNetStateJSON();
-    storageManager.setItem('pending_state', stateJSON);
+    if (size === DEFAULT_GRID_SIZE) {
+      const stateJSON = this.scanSession.toManualNetStateJSON();
+      storageManager.setItem('pending_state', stateJSON);
+      this.scanSession.reset();
+      router.navigate('solver');
+      return;
+    }
     this.scanSession.reset();
-    router.navigate('solver');
+    this._setState('STOPPED');
+    const idleHeading = document.getElementById('idle-heading');
+    const idleCopy = document.getElementById('idle-copy');
+    if (idleHeading) idleHeading.textContent = `${size}×${size} faces captured`;
+    if (idleCopy) idleCopy.textContent = `All 6 ${size}×${size} faces passed extraction. Solver handoff is currently enabled for 3×3 cubes.`;
   }
 
   _selectStickerForCorrection(index) {
@@ -646,12 +697,22 @@ class ScannerPage {
   _applyCorrection(colorCode) {
     if (this.correctionIndex === null || !this.capturedColors) return;
     this.capturedColors[this.correctionIndex] = colorCode;
+    if (this.capturedSamples?.[this.correctionIndex]) {
+      this.capturedSamples[this.correctionIndex] = {
+        ...this.capturedSamples[this.correctionIndex],
+        valid: true,
+        quality: 'good',
+        reason: null
+      };
+    }
     const el = document.getElementById(`preview-sticker-${this.correctionIndex}`);
     if (el) {
       el.style.backgroundColor = COLOR_HEX_MAP[colorCode] ?? '#444';
       el.style.color = COLOR_INK_MAP[colorCode] ?? '#1d2024';
       el.textContent = colorCode;
-      el.setAttribute('aria-label', `Sticker ${this.correctionIndex + 1}: ${COLOR_LABEL[colorCode] || colorCode}`);
+      el.classList.remove('is-rejected');
+      el.dataset.quality = 'manual';
+      el.setAttribute('aria-label', `Sticker ${this.correctionIndex + 1}: ${COLOR_LABEL[colorCode] || colorCode} (edited)`);
     }
     this.correctionIndex = null;
     document.querySelectorAll('.preview-sticker').forEach((s) => {
@@ -659,6 +720,7 @@ class ScannerPage {
     });
     const palette = document.getElementById('correction-palette');
     if (palette) palette.hidden = true;
+    this._syncQualitySummary();
   }
 
   _handleCameraStateChange(snapshot) {
@@ -766,8 +828,16 @@ class ScannerPage {
       const showNote = spec.size !== DEFAULT_GRID_SIZE;
       sizeNote.hidden = !showNote;
       sizeNote.textContent = showNote
-        ? `${spec.size}×${spec.size} sampling grid active; capture is currently enabled for 3×3.`
+        ? `${spec.size}×${spec.size} sampling active. Solver handoff is currently enabled for 3×3.`
         : '';
+    }
+    const previewGrid = document.getElementById('preview-grid');
+    if (previewGrid) {
+      previewGrid.dataset.size = String(spec.size);
+      previewGrid.setAttribute('aria-label', `Detected ${spec.size}×${spec.size} stickers`);
+      previewGrid.style.gridTemplateColumns = `repeat(${spec.size}, minmax(0, 1fr))`;
+      previewGrid.innerHTML = this._renderPreviewCellsMarkup(spec.size);
+      this._bindPreviewCellListeners();
     }
     if (rangeInput) {
       rangeInput.value = String(regionPercent);
@@ -990,16 +1060,73 @@ class ScannerPage {
     }
   }
 
-  _renderPreviewGrid(colors) {
+  _syncQualitySummary() {
+    const summaryEl = document.getElementById('sample-quality-summary');
+    const confirmBtn = document.getElementById('confirm-btn');
+    const samples = this.capturedSamples;
+    const hasUnresolved = Array.isArray(this.capturedColors) && this.capturedColors.includes('?');
+
+    if (confirmBtn) {
+      confirmBtn.disabled = hasUnresolved;
+    }
+    if (!summaryEl) return;
+
+    if (!Array.isArray(samples) || samples.length === 0) {
+      summaryEl.hidden = true;
+      summaryEl.textContent = '';
+      return;
+    }
+
+    const summary = summarizeSampleQuality(samples);
+    summaryEl.hidden = false;
+    summaryEl.dataset.quality = summary.quality;
+    if (summary.rejectedCells > 0) {
+      const reasons = [];
+      if (summary.glareCells > 0) reasons.push(`${summary.glareCells} glare`);
+      if (summary.shadowCells > 0) reasons.push(`${summary.shadowCells} shadow`);
+      if (summary.insufficientCells > 0) reasons.push(`${summary.insufficientCells} low sample`);
+      summaryEl.textContent = `${summary.validCells} of ${summary.totalCells} sampled · ${summary.rejectedCells} need review (${reasons.join(', ')})`;
+    } else if (summary.poorCells > 0 || summary.fairCells > 0) {
+      summaryEl.textContent = `${summary.goodCells} of ${summary.totalCells} good · ${summary.fairCells + summary.poorCells} uneven`;
+    } else {
+      summaryEl.textContent = `${summary.goodCells} of ${summary.totalCells} samples good`;
+    }
+  }
+
+  _renderPreviewGrid(colors, samples = null) {
+    const previewGrid = document.getElementById('preview-grid');
+    if (previewGrid) {
+      previewGrid.dataset.size = String(this.cubeSize);
+      previewGrid.style.gridTemplateColumns = `repeat(${this.cubeSize}, minmax(0, 1fr))`;
+    }
+
     colors.forEach((code, i) => {
       const el = document.getElementById(`preview-sticker-${i}`);
       if (!el) return;
-      el.style.backgroundColor = COLOR_HEX_MAP[code] ?? '#444';
-      el.style.color = COLOR_INK_MAP[code] ?? '#1d2024';
-      el.textContent = code;
+      const sample = samples?.[i];
+      const rejected = code === '?' || sample?.valid === false;
+
+      if (rejected) {
+        const reason = sample?.reason || 'low sample';
+        el.style.backgroundColor = '#f5f6f7';
+        el.style.color = '#b42318';
+        el.textContent = '?';
+        el.classList.add('is-rejected');
+        el.dataset.quality = 'rejected';
+        el.setAttribute('aria-label', `Sticker ${i + 1}: Needs review (${reason}). Select to set color.`);
+      } else {
+        el.style.backgroundColor = COLOR_HEX_MAP[code] ?? '#444';
+        el.style.color = COLOR_INK_MAP[code] ?? '#1d2024';
+        el.textContent = code;
+        el.classList.remove('is-rejected');
+        el.dataset.quality = sample?.quality || 'good';
+        const rgbNote = sample?.rgb ? ` (RGB ${sample.rgb.r}, ${sample.rgb.g}, ${sample.rgb.b})` : '';
+        el.setAttribute('aria-label', `Sticker ${i + 1}: ${COLOR_LABEL[code] || code}${rgbNote}`);
+      }
       el.dataset.selected = 'false';
-      el.setAttribute('aria-label', `Sticker ${i + 1}: ${COLOR_LABEL[code] || code}`);
     });
+
+    this._syncQualitySummary();
   }
 
   destroy() {

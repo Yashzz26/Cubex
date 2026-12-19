@@ -121,6 +121,7 @@ function createDomHarness() {
     ['scan-bracket-br', 'div'],
     ['scan-debug-readout', 'div'],
     ['state-captured', 'div'],
+    ['sample-quality-summary', 'p'],
     ['preview-grid', 'div'],
     ['correction-palette', 'div'],
     ['rescan-btn', 'button'],
@@ -335,6 +336,30 @@ test('ScannerPage renders size controls, mirror toggle, device switcher, status 
   assert.equal(page.canCapture(), false);
   assert.equal(dom.elements.get('idle-heading').textContent, 'Camera stopped');
   assert.ok(stopCalls >= 1);
+
+  // Multi-size capture is enabled for 4x4/5x5 when ready, and rejected samples block confirm until fixed
+  page.scanSession.reset();
+  page._switchSize(4);
+  await page._startCamera();
+  assert.equal(page.canCapture(), true);
+  const sampleStub = Array.from({ length: 16 }, (_, i) => (
+    i === 0
+      ? { index: 0, valid: false, quality: 'rejected', reason: 'glare', r: null, g: null, b: null, rgb: null }
+      : { index: i, valid: true, quality: 'good', reason: null, r: 44, g: 172, b: 86, rgb: { r: 44, g: 172, b: 86 } }
+  ));
+  page.frameProcessor = { captureFrame: () => ({ ok: true, throttled: false, reason: null, width: 1280, height: 720 }) };
+  page.gridSampler = { sampleWithMetadata: () => sampleStub };
+  page._captureFrame();
+  assert.equal(page.state, 'CAPTURED');
+  assert.equal(page.capturedColors.length, 16);
+  assert.equal(page.capturedColors[0], '?');
+  assert.equal(dom.elements.get('confirm-btn').disabled, true);
+  assert.ok(dom.elements.get('sample-quality-summary').textContent.includes('1 glare'));
+  page._confirmFace();
+  assert.equal(page.state, 'CAPTURED'); // blocked until rejected cell is overridden
+  page._selectStickerForCorrection(0);
+  page._applyCorrection('G');
+  assert.equal(dom.elements.get('confirm-btn').disabled, false);
 
   page.destroy();
 });
